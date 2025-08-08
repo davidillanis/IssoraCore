@@ -27,9 +27,9 @@ import java.util.stream.Collectors;
  *
  * <p>This class is static and non-instantiable.
  */
-public class ResponseUtils {
+public abstract class BaseResponseUtils {
 
-    private ResponseUtils() {}
+    protected BaseResponseUtils() {}
 
     /**
      * Executes a {@code POST} or {@code PUT} operation that returns a result (DTO/data).
@@ -39,7 +39,7 @@ public class ResponseUtils {
      * @return        {@link ResponseEntity} with 201 (CREATED) and wrapped response,
      *                or 400/500 depending on error
      */
-    public static ResponseEntity<ResponseStatusDTO> saveWithData(BindingResult binding, Supplier<Object> action) {
+    public ResponseEntity<ResponseStatusDTO> saveWithData(BindingResult binding, Supplier<Object> action) {
         if (binding.hasErrors()) {
             return badRequest(binding);
         }
@@ -59,7 +59,7 @@ public class ResponseUtils {
      * @param action  Runnable operation
      * @return        {@link ResponseEntity} with 201 (CREATED) or error response
      */
-    public static ResponseEntity<ResponseStatusDTO> saveWithoutData(BindingResult binding, Runnable action) {
+    public ResponseEntity<ResponseStatusDTO> saveWithData(BindingResult binding, Runnable action) {
         if (binding.hasErrors()) {
             return badRequest(binding);
         }
@@ -78,7 +78,7 @@ public class ResponseUtils {
      * @param action The delete action
      * @return       200 OK if successful, 404 if exception is thrown
      */
-    public static ResponseEntity<ResponseStatusDTO> delete(Runnable action) {
+    public ResponseEntity<ResponseStatusDTO> delete(Runnable action) {
         try {
             action.run();
             return ResponseEntity.ok(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null));
@@ -93,7 +93,7 @@ public class ResponseUtils {
      * @param supplier Supplier that fetches the object
      * @return         200 with object if found, 404 if {@code null}
      */
-    public static ResponseEntity<?> findById(Supplier<Object> supplier) {
+    public ResponseEntity<?> findById(Supplier<Object> supplier) {
         try {
             Object result = supplier.get();
             if (result == null) return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -111,7 +111,7 @@ public class ResponseUtils {
      * @param <T>  DTO type extending {@link GenericResponse}
      * @return     CompletableFuture with response entity
      */
-    public static <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> listResponse(List<T> list) {
+    public <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> listResponse(List<T> list) {
         return CompletableFuture.supplyAsync(() -> {
             if (list == null || list.isEmpty()) {
                 return ResponseEntity.noContent().build();
@@ -119,6 +119,18 @@ public class ResponseUtils {
             return ResponseEntity.ok(list);
         });
     }
+
+    public <T> CompletableFuture<ResponseEntity<?>> list(List<T> entities) {
+
+        return CompletableFuture.supplyAsync(() -> {
+            if (entities == null || entities.isEmpty()) {
+                return ResponseEntity.noContent().build();
+            }
+
+            return ResponseEntity.ok(entities);
+        });
+    }
+
 
     /**
      * Maps a list of {@link GenericEntity} to a list of DTOs and wraps in response.
@@ -128,7 +140,7 @@ public class ResponseUtils {
      * @param <T>      DTO type
      * @return         200 OK with mapped DTO list or 204 No Content
      */
-    public static <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> listMapped(List<? extends GenericEntity> entities, Class<T> dtoClass) {
+    public <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> listMapped(List<? extends GenericEntity> entities, Class<T> dtoClass) {
         return CompletableFuture.supplyAsync(() -> {
             if (entities == null || entities.isEmpty()) {
                 return ResponseEntity.noContent().build();
@@ -148,7 +160,7 @@ public class ResponseUtils {
      * @param <T>          DTO type
      * @return             200 OK or 204 No Content or 500 on failure
      */
-    public static <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> asyncList(Supplier<CompletableFuture<List<T>>> listSupplier) {
+    public <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> asyncList(Supplier<CompletableFuture<List<T>>> listSupplier) {
         return listSupplier.get()
                 .thenApply(list -> list.isEmpty() ? ResponseEntity.noContent().build() : ResponseEntity.ok(list))
                 .exceptionally(e -> ResponseEntity.internalServerError().body(ResponseStatusDTO
@@ -161,7 +173,7 @@ public class ResponseUtils {
      * @param supplier The result provider
      * @return         201 CREATED with response or 404 on failure
      */
-    public static ResponseEntity<ResponseStatusDTO> customResponse(Supplier<Object> supplier) {
+    public ResponseEntity<ResponseStatusDTO> customResponse(Supplier<Object> supplier) {
         try {
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, supplier.get()));
@@ -173,7 +185,7 @@ public class ResponseUtils {
     /**
      * Builds a 400 Bad Request response from binding result.
      */
-    private static ResponseEntity<ResponseStatusDTO> badRequest(BindingResult binding) {
+    protected ResponseEntity<ResponseStatusDTO> badRequest(BindingResult binding) {
         return ResponseEntity.badRequest()
                 .body(ResponseStatusDTO.fromBindingResult(binding, EMessage.ERROR_VALIDATION));
     }
@@ -181,7 +193,7 @@ public class ResponseUtils {
     /**
      * Builds a 500 Internal Server Error response from exception.
      */
-    private static ResponseEntity<ResponseStatusDTO> internalError(Exception e) {
+    protected ResponseEntity<ResponseStatusDTO> internalError(Exception e) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ResponseStatusDTO.of(false, EMessage.INTERNAL_SERVER_ERROR, List.of(e.getMessage())));
     }
@@ -189,7 +201,7 @@ public class ResponseUtils {
     /**
      * Builds a 404 Not Found response from exception.
      */
-    private static ResponseEntity<ResponseStatusDTO> notFound(Exception e) {
+    protected ResponseEntity<ResponseStatusDTO> notFound(Exception e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of(e.getMessage())));
     }
