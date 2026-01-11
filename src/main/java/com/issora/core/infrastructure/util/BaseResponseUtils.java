@@ -39,7 +39,7 @@ public abstract class BaseResponseUtils {
      * @return        {@link ResponseEntity} with 201 (CREATED) and wrapped response,
      *                or 400/500 depending on error
      */
-    public ResponseEntity<ResponseStatusDTO> saveWithData(BindingResult binding, Supplier<Object> action) {
+    public ResponseEntity<ResponseStatusDTO> responseCore(BindingResult binding, Supplier<Object> action) {
         if (binding.hasErrors()) {
             return badRequest(binding);
         }
@@ -59,7 +59,7 @@ public abstract class BaseResponseUtils {
      * @param action  Runnable operation
      * @return        {@link ResponseEntity} with 201 (CREATED) or error response
      */
-    public ResponseEntity<ResponseStatusDTO> saveWithData(BindingResult binding, Runnable action) {
+    public ResponseEntity<ResponseStatusDTO> responseCore(BindingResult binding, Runnable action) {
         if (binding.hasErrors()) {
             return badRequest(binding);
         }
@@ -78,7 +78,7 @@ public abstract class BaseResponseUtils {
      * @param action The delete action
      * @return       200 OK if successful, 404 if exception is thrown
      */
-    public ResponseEntity<ResponseStatusDTO> delete(Runnable action) {
+    public ResponseEntity<ResponseStatusDTO> responseCore(Runnable action) {
         try {
             action.run();
             return ResponseEntity.ok(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null));
@@ -93,12 +93,13 @@ public abstract class BaseResponseUtils {
      * @param supplier Supplier that fetches the object
      * @return         200 with object if found, 404 if {@code null}
      */
-    public ResponseEntity<?> findById(Supplier<Object> supplier) {
+    public ResponseEntity<ResponseStatusDTO> responseCore(Supplier<Object> supplier) {
         try {
             Object result = supplier.get();
             if (result == null) return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of("No se encontró el recurso")));
-            return ResponseEntity.ok(result);
+                    .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of("This resource does not exist")));
+            return ResponseEntity.status(HttpStatus.OK)
+                    .body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, result));
         } catch (Exception e) {
             return notFound(e);
         }
@@ -173,12 +174,26 @@ public abstract class BaseResponseUtils {
      * @param supplier The result provider
      * @return         201 CREATED with response or 404 on failure
      */
-    public ResponseEntity<ResponseStatusDTO> customResponse(Supplier<Object> supplier) {
+    public ResponseEntity<ResponseStatusDTO> customResponse(HttpStatus statusSuccess, HttpStatus statusFail,
+                                                            EMessage messageSuccess, EMessage messageFail,
+                                                            Supplier<Object> supplier) {
         try {
-            return ResponseEntity.status(HttpStatus.CREATED)
-                    .body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, supplier.get()));
+            return ResponseEntity.status(statusSuccess)
+                    .body(ResponseStatusDTO.of(true, messageSuccess, null, supplier.get()));
         } catch (Exception e) {
-            return notFound(e);
+            return httpStatusCustom(e, statusFail, messageFail);
+        }
+    }
+
+    public ResponseEntity<ResponseStatusDTO> customResponse(HttpStatus statusSuccess, HttpStatus statusFail,
+                                                            EMessage messageSuccess, EMessage messageFail,
+                                                            Runnable runnable) {
+        try {
+            runnable.run();
+            return ResponseEntity.status(statusSuccess)
+                    .body(ResponseStatusDTO.of(true, messageSuccess, null, null));
+        } catch (Exception e) {
+            return httpStatusCustom(e, statusFail, messageFail);
         }
     }
 
@@ -204,5 +219,10 @@ public abstract class BaseResponseUtils {
     protected ResponseEntity<ResponseStatusDTO> notFound(Exception e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of(e.getMessage())));
+    }
+
+    protected ResponseEntity<ResponseStatusDTO> httpStatusCustom(Exception e, HttpStatus status, EMessage message) {
+        return ResponseEntity.status(status)
+                .body(ResponseStatusDTO.of(false, message, List.of(e.getMessage())));
     }
 }

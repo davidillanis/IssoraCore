@@ -8,6 +8,10 @@ public enum EMessage {
     INTERNAL_SERVER_ERROR("Internal server error"),
     RESOURCE_NOT_FOUND("Resource not found"),
     BAD_REQUEST("Bad request"),
+    UNAUTHORIZED("Not Unauthorized"),
+    AUTHORIZED("Authorization successful"),
+    UNAUTHENTICATED("Not authenticated"),
+    AUTHENTICATED("Authenticated successfully"),
     ERROR_GENERIC("An error has occurred");
 
     private final String value;
