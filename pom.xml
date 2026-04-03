@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.4</version>
+        <version>4.0.3</version>
         <relativePath/>
     </parent>
     <groupId>com.issora.core</groupId>
@@ -15,7 +15,7 @@
     <name>IssoraCore</name>
     <description>IssoraCore</description>
     <properties>
-        <java.version>17</java.version>
+        <java.version>21</java.version>
         <maven.test.skip>true</maven.test.skip>
     </properties>
 
@@ -30,10 +30,10 @@
             <artifactId>jackson-annotations</artifactId>
         </dependency>
 
-        <dependency>
+        <!--<dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-        </dependency>
+        </dependency>-->
 
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>
@@ -43,6 +43,7 @@
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-web</artifactId>
+            <version>7.0.6</version>
             <scope>provided</scope>
         </dependency>
 
