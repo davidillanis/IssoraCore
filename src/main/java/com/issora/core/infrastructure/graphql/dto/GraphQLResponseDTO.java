@@ -1,25 +1,23 @@
 package com.issora.core.infrastructure.graphql.dto;
 
-
 import com.issora.core.infrastructure.util.EMessage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
 import java.util.List;
 
-public class GraphQLResponseDTO<T> {
-    private boolean isSuccess;
-    private EMessage message;
-    private List<String> errors;
-    private T data;
+public record GraphQLResponseDTO<T>(
+        boolean isSuccess,
+        EMessage message,
+        List<String> errors,
+        T data
+) {
 
-    private GraphQLResponseDTO(boolean isSuccess, EMessage message, List<String> errors, T data) {
-        this.isSuccess = isSuccess;
-        this.message = message;
-        this.errors = errors;
-        this.data = data;
-    }
+    private static final Logger log = LoggerFactory.getLogger(GraphQLResponseDTO.class);
 
-    public GraphQLResponseDTO(){
+    public GraphQLResponseDTO {
+        errors = errors == null ? Collections.emptyList() : errors;
     }
 
     public static <T> GraphQLResponseDTO<T> success(T data) {
@@ -27,53 +25,15 @@ public class GraphQLResponseDTO<T> {
     }
 
     public static <T> GraphQLResponseDTO<T> error(EMessage message, List<String> errors) {
-        errors=errors == null ? Collections.emptyList() : errors;
-        GraphQLResponseDTO<T> res = new GraphQLResponseDTO<>(false, message, errors, null);
-        loggerError(res);
-        return res;
+        return logError(new GraphQLResponseDTO<>(false, message, errors, null));
     }
 
     public static <T> GraphQLResponseDTO<T> error(EMessage message, String error) {
-        GraphQLResponseDTO<T> res = new GraphQLResponseDTO<>(false, message, List.of(error), null);
-        loggerError(res);
-        return res;
+        return logError(new GraphQLResponseDTO<>(false, message, List.of(error), null));
     }
 
-    public boolean isSuccess() {
-        return isSuccess;
-    }
-
-    public EMessage getMessage() {
-        return message;
-    }
-
-    public List<String> getErrors() {
-        return errors;
-    }
-
-    public T getData() {
-        return data;
-    }
-
-    public static void loggerError(GraphQLResponseDTO<?> response){
-        System.out.println("#########################");
-        System.out.println("#########################");
-        System.out.println("#########################");
-        System.out.println("#########################");
-        System.out.println(response);
-        System.out.println("#########################");
-        System.out.println("#########################");
-        System.out.println("#########################");
-        System.out.println("#########################");
-    }
-
-    @Override
-    public String toString() {
-        return "GraphQLResponseDTO{" +
-                "success=" + isSuccess +
-                ", message=" + message +
-                ", errors=" + errors +
-                ", data=" + data +
-                '}';
+    private static <T> GraphQLResponseDTO<T> logError(GraphQLResponseDTO<T> response) {
+        log.error("GraphQL operation failed: {}", response);
+        return response;
     }
 }

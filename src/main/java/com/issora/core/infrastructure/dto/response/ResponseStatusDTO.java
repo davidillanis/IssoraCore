@@ -5,7 +5,6 @@ import com.issora.core.infrastructure.util.EMessage;
 import org.springframework.validation.BindingResult;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 @JsonPropertyOrder({"isSuccess", "message", "errors", "data"})
 public record ResponseStatusDTO(
@@ -18,7 +17,7 @@ public record ResponseStatusDTO(
     public static ResponseStatusDTO fromBindingResult(BindingResult bindingResult, EMessage message) {
         List<String> errors = bindingResult.getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                .collect(Collectors.toList());
+                .toList();
         return new ResponseStatusDTO(false, message, errors, null);
     }
 

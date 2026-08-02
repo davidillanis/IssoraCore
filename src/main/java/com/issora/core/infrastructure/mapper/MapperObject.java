@@ -3,10 +3,15 @@ package com.issora.core.infrastructure.mapper;
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
-import java.util.*;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public final class MapperObject {
@@ -34,7 +39,7 @@ public final class MapperObject {
     public static Map<String, Object> toMap(Object source, String... excludeFields) {
         Objects.requireNonNull(source, "Source object cannot be null");
 
-        Map<String, Object> resultMap = objectMapper.convertValue(source, Map.class);
+        Map<String, Object> resultMap = objectMapper.convertValue(source, new TypeReference<Map<String, Object>>() {});
 
         if (excludeFields != null && excludeFields.length > 0) {
             Set<String> excludeSet = Set.of(excludeFields);

@@ -1,6 +1,11 @@
 package com.issora.core.domain.exception;
 
+import java.io.Serial;
+
 public class ResourceNotFoundException extends RuntimeException {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
 
     private final String resourceName;
     private final Object resourceId;

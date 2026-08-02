@@ -1,4 +1,4 @@
-package com.issora.core.infrastructure.dto.resquest;
+package com.issora.core.infrastructure.dto.request;
 
 import com.issora.core.infrastructure.entity.GenericEntity;
 

@@ -6,9 +6,12 @@ import com.issora.core.infrastructure.util.EMessage;
 import java.util.List;
 import java.util.function.Supplier;
 
-public class GraphQLResponseUtils {
+public final class GraphQLResponseUtils {
 
-    public <T> GraphQLResponseDTO<T> responseCore(Supplier<T> action) {
+    private GraphQLResponseUtils() {
+    }
+
+    public static <T> GraphQLResponseDTO<T> responseCore(Supplier<T> action) {
         try {
             T result = action.get();
             if (result == null) {
@@ -20,7 +23,7 @@ public class GraphQLResponseUtils {
         }
     }
 
-    public GraphQLResponseDTO<Void> responseCore(Runnable action) {
+    public static GraphQLResponseDTO<Void> responseCore(Runnable action) {
         try {
             action.run();
             return GraphQLResponseDTO.success(null);
