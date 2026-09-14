@@ -37,4 +37,14 @@ class GraphQLResponseDTOTest {
         assertFalse(response.isSuccess());
         assertEquals(List.of("not found"), response.errors());
     }
+
+    @Test
+    void nullExceptionMessagesProduceErrorResponses() {
+        var response = com.issora.core.infrastructure.graphql.utils.GraphQLResponseUtils
+                .responseCore((Runnable) () -> { throw new RuntimeException(); });
+        assertFalse(response.isSuccess());
+        assertEquals(List.of(EMessage.ERROR_GENERIC.getMessage()), response.errors());
+        assertEquals(response.errors(),
+                GraphQLResponseDTO.error(EMessage.INTERNAL_SERVER_ERROR, (String) null).errors());
+    }
 }

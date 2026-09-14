@@ -67,4 +67,24 @@ class MapperObjectTest {
         assertTrue(json.contains("\"name\":\"Dave\""));
         assertEquals(person, MapperObject.fromJson(json, Person.class));
     }
+
+    @Test
+    void exclusionsPreserveNullableFields() {
+        Map<String, Object> result = MapperObject.toMap(new Person("Alice", 30, null), "age");
+        assertFalse(result.containsKey("age"));
+        assertTrue(result.containsKey("birthDate"));
+        assertNull(result.get("birthDate"));
+        assertEquals("Alice", result.get("name"));
+    }
+
+    @Test
+    void concurrentConversionsKeepRequestsIsolated() {
+        var futures = java.util.stream.IntStream.range(0, 200)
+                .mapToObj(i -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+                    Person person = new Person("person-" + i, i, null);
+                    assertEquals(person, MapperObject.fromJson(MapperObject.toJson(person), Person.class));
+                    assertEquals(person.name(), MapperObject.toMap(person, "age").get("name"));
+                })).toList();
+        futures.forEach(java.util.concurrent.CompletableFuture::join);
+    }
 }

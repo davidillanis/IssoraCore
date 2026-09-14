@@ -11,6 +11,8 @@ import org.springframework.validation.BindingResult;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+import java.util.function.Function;
+import java.util.Objects;
 
 /**
  * Utility class for standardizing controller responses in Spring-based REST APIs.
@@ -111,7 +113,7 @@ public final class BaseResponseUtils {
      *
      * @param list The list of already mapped DTOs
      * @param <T>  DTO type extending {@link GenericResponse}
-     * @return     CompletableFuture with response entity
+     * @return     already completed CompletableFuture with response entity
      */
     public static <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> listResponse(List<T> list) {
         return listOk(list);
@@ -130,6 +132,8 @@ public final class BaseResponseUtils {
 
     /**
      * Maps a list of {@link GenericEntity} to a list of DTOs and wraps in response.
+     * Runs on the common pool for legacy compatibility; avoid passing managed
+     * JPA entities. Prefer {@link #mappedList(List, Function)} in the service transaction.
      *
      * @param entities List of entities
      * @param dtoClass Target DTO class
@@ -149,6 +153,21 @@ public final class BaseResponseUtils {
     }
 
     /**
+     * Maps ordinary objects on the calling thread without intermediate maps.
+     * For JPA entities, invoke within the service transaction while required
+     * relationships are available. This method does not open a transaction.
+     * Empty or null input produces 204, otherwise 200 with the mapped list.
+     */
+    public static <S, T> ResponseEntity<?> mappedList(
+            List<S> entities, Function<? super S, ? extends T> mapper) {
+        Objects.requireNonNull(mapper, "Mapper cannot be null");
+        if (entities == null || entities.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(entities.stream().map(mapper).toList());
+    }
+
+    /**
      * Executes an asynchronous list-fetching operation and returns proper response.
      *
      * @param listSupplier Supplier of future list
@@ -156,10 +175,14 @@ public final class BaseResponseUtils {
      * @return             200 OK or 204 No Content or 500 on failure
      */
     public static <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> asyncList(Supplier<CompletableFuture<List<T>>> listSupplier) {
-        return listSupplier.get()
-                .thenApply(list -> list.isEmpty() ? ResponseEntity.noContent().build() : ResponseEntity.ok(list))
-                .exceptionally(e -> ResponseEntity.internalServerError().body(ResponseStatusDTO
-                        .of(false, EMessage.INTERNAL_SERVER_ERROR, List.of(e.getMessage()))));
+        try {
+            return listSupplier.get()
+                    .<ResponseEntity<?>>thenApply(list -> list.isEmpty()
+                            ? ResponseEntity.noContent().build() : ResponseEntity.ok(list))
+                    .exceptionally(BaseResponseUtils::asyncError);
+        } catch (Exception e) {
+            return CompletableFuture.completedFuture(asyncError(e));
+        }
     }
 
     /**
@@ -204,7 +227,7 @@ public final class BaseResponseUtils {
      */
     private static ResponseEntity<ResponseStatusDTO> internalError(Exception e) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ResponseStatusDTO.of(false, EMessage.INTERNAL_SERVER_ERROR, List.of(e.getMessage())));
+                .body(ResponseStatusDTO.of(false, EMessage.INTERNAL_SERVER_ERROR, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
     }
 
     /**
@@ -212,20 +235,22 @@ public final class BaseResponseUtils {
      */
     private static ResponseEntity<ResponseStatusDTO> notFound(Exception e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of(e.getMessage())));
+                .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
     }
 
     private static ResponseEntity<ResponseStatusDTO> httpStatusCustom(Exception e, HttpStatus status, EMessage message) {
         return ResponseEntity.status(status)
-                .body(ResponseStatusDTO.of(false, message, List.of(e.getMessage())));
+                .body(ResponseStatusDTO.of(false, message, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
     }
 
     private static <T> CompletableFuture<ResponseEntity<?>> listOk(List<T> list) {
-        return CompletableFuture.supplyAsync(() -> {
-            if (list == null || list.isEmpty()) {
-                return ResponseEntity.noContent().build();
-            }
-            return ResponseEntity.ok(list);
-        });
+        return CompletableFuture.completedFuture(
+                list == null || list.isEmpty() ? ResponseEntity.noContent().build() : ResponseEntity.ok(list));
+    }
+
+    private static ResponseEntity<?> asyncError(Throwable e) {
+        return ResponseEntity.internalServerError().body(ResponseStatusDTO.of(
+                false, EMessage.INTERNAL_SERVER_ERROR,
+                List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
     }
 }

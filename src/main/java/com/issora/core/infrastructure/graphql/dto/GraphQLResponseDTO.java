@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 public record GraphQLResponseDTO<T>(
         boolean isSuccess,
@@ -29,7 +30,7 @@ public record GraphQLResponseDTO<T>(
     }
 
     public static <T> GraphQLResponseDTO<T> error(EMessage message, String error) {
-        return logError(new GraphQLResponseDTO<>(false, message, List.of(error), null));
+        return logError(new GraphQLResponseDTO<>(false, message, List.of(Objects.toString(error, EMessage.ERROR_GENERIC.getMessage())), null));
     }
 
     private static <T> GraphQLResponseDTO<T> logError(GraphQLResponseDTO<T> response) {

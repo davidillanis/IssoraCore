@@ -4,6 +4,7 @@ import com.issora.core.infrastructure.graphql.dto.GraphQLResponseDTO;
 import com.issora.core.infrastructure.util.EMessage;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 public final class GraphQLResponseUtils {
@@ -19,7 +20,7 @@ public final class GraphQLResponseUtils {
             }
             return GraphQLResponseDTO.success(result);
         } catch (Exception e) {
-            return GraphQLResponseDTO.error(EMessage.INTERNAL_SERVER_ERROR, List.of(e.getMessage()));
+            return GraphQLResponseDTO.error(EMessage.INTERNAL_SERVER_ERROR, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage())));
         }
     }
 
@@ -28,7 +29,7 @@ public final class GraphQLResponseUtils {
             action.run();
             return GraphQLResponseDTO.success(null);
         } catch (Exception e) {
-            return GraphQLResponseDTO.error(EMessage.INTERNAL_SERVER_ERROR, List.of(e.getMessage()));
+            return GraphQLResponseDTO.error(EMessage.INTERNAL_SERVER_ERROR, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage())));
         }
     }
 }

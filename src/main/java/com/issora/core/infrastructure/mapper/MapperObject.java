@@ -12,7 +12,6 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 public final class MapperObject {
 
@@ -43,9 +42,7 @@ public final class MapperObject {
 
         if (excludeFields != null && excludeFields.length > 0) {
             Set<String> excludeSet = Set.of(excludeFields);
-            resultMap = resultMap.entrySet().stream()
-                    .filter(entry -> !excludeSet.contains(entry.getKey()))
-                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+            excludeSet.forEach(resultMap::remove);
         }
 
         return resultMap;
