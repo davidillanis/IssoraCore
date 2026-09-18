@@ -7,25 +7,25 @@ import org.springframework.validation.BindingResult;
 import java.util.List;
 
 @JsonPropertyOrder({"isSuccess", "message", "errors", "data"})
-public record ResponseStatusDTO(
+public record ResponseStatusDTO<T>(
         boolean isSuccess,
         EMessage message,
         List<String> errors,
-        Object data
+        T data
 ) {
 
-    public static ResponseStatusDTO fromBindingResult(BindingResult bindingResult, EMessage message) {
+    public static <T> ResponseStatusDTO<T> fromBindingResult(BindingResult bindingResult, EMessage message) {
         List<String> errors = bindingResult.getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .toList();
-        return new ResponseStatusDTO(false, message, errors, null);
+        return new ResponseStatusDTO<>(false, message, errors, null);
     }
 
-    public static ResponseStatusDTO of(boolean isSuccess, EMessage message, List<String> errors) {
-        return new ResponseStatusDTO(isSuccess, message, errors, null);
+    public static <T> ResponseStatusDTO<T> of(boolean isSuccess, EMessage message, List<String> errors) {
+        return new ResponseStatusDTO<>(isSuccess, message, errors, null);
     }
 
-    public static ResponseStatusDTO of(boolean isSuccess, EMessage message, List<String> errors, Object data) {
-        return new ResponseStatusDTO(isSuccess, message, errors, data);
+    public static <T> ResponseStatusDTO<T> of(boolean isSuccess, EMessage message, List<String> errors, T data) {
+        return new ResponseStatusDTO<>(isSuccess, message, errors, data);
     }
 }

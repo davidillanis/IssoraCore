@@ -10,7 +10,7 @@
     </parent>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.1.3</version>
+    <version>0.1.5</version>
     <packaging>jar</packaging>
     <name>IssoraCore</name>
     <description>IssoraCore</description>
