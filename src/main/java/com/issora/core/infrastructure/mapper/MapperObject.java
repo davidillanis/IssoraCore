@@ -27,6 +27,10 @@ public final class MapperObject {
 
     private MapperObject() {}
 
+    public static ObjectMapper getInstance() {
+        return objectMapper;
+    }
+
     /**
      * Converts an object into a {@code Map<String, Object>}.
      *
