@@ -1,381 +1,241 @@
 # IssoraCore
 
-A Java backend library that standardizes API responses, utilities, object mapping, and common components for Spring Boot applications.
-**Group:** `com.issora.core` | **Current Version:** `0.1.5` | **Java:** 21 | **Spring Boot:** 4.1.0
+Librería Java para aplicaciones Spring Boot que reúne respuestas REST y GraphQL, paginación, validación, mapeo de objetos y utilidades comunes. Se distribuye como JAR; no inicia un servidor ni proporciona controladores o esquemas GraphQL.
 
----
+**Coordenadas Maven:** `com.issora.core:issora-core:0.2.3` · **Java:** 21 · **Spring Boot:** 4.1.0
 
-## Installation
+## Instalación
 
-Requires Java 21. This project uses Spring Boot 4.1.0 and produces a library JAR.
-
-To install the current source version in your local Maven repository:
+Para instalar la versión del código fuente en el repositorio Maven local:
 
 ```bash
 ./mvnw clean install
 ```
 
-Add the dependency to the consuming application:
+En el `pom.xml` de la aplicación consumidora:
 
 ```xml
 <dependency>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.1.5</version>
+    <version>0.2.3</version>
 </dependency>
 ```
 
-For published artifacts, configure the GitHub Packages repository and Maven
-credentials described in [the publishing and installation guide](deploy.md).
-Use the version declared above; the guide includes older version examples.
-[Docker and Koyeb configuration](deploy-proyect-koyeb.md) covers consuming
-applications that download this library during their build.
+Si consumes la librería desde GitHub Packages, configura el repositorio y las credenciales de Maven según la [guía de publicación e instalación](deploy.md). Los ejemplos de versión de esa guía son antiguos: utiliza la versión indicada en este README o la versión publicada que necesites. Para compilaciones de aplicaciones consumidoras en Docker/Koyeb, consulta la [guía de despliegue](deploy-proyect-koyeb.md).
 
-## Changes in 0.1.5
+La aplicación consumidora debe aportar `spring-web` (declarado con alcance `provided` en esta librería), por ejemplo mediante su dependencia web habitual. Los módulos de GraphQL incluidos son DTO y utilidades: no instalan un servidor GraphQL.
 
-- `responseCore` overloads accept an explicit `HttpStatus` for successful operations,
-  with or without `BindingResult`, for both `Supplier<T>` and `Runnable`.
-- `customResponse` supports configurable success and failure statuses and messages,
-  for operations with or without returned data.
-- `ResponseStatusDTO` preserves the supplied `errors` value, including `null`.
-  REST success responses built by `BaseResponseUtils` now use `errors = null`.
+### Dependencias principales
 
-## Architecture
+| Dependencia | Uso |
+| --- | --- |
+| `spring-boot-starter` | Componentes básicos de Spring Boot |
+| `spring-data-commons` | `Page`, `Pageable` y ordenación |
+| `spring-boot-starter-validation` | Validación de solicitudes |
+| `spring-web` (`provided`) | `ResponseEntity` y códigos HTTP |
+| Jackson (anotaciones y JSR-310) | JSON y tipos de fecha |
+
+## Estructura
+
+```text
+com.issora.core
+├── application
+│   ├── model                 # UserPort, ApplicationPort, DTO de usuarios/notificaciones y EOsType
+│   └── validation            # OnCreate, OnUpdate
+├── domain/exception          # ResourceNotFoundException
+└── infrastructure
+    ├── dto                   # CoordinateDTO, GenericRequest, GenericResponse, ResponseStatusDTO
+    ├── entity                # GenericEntity
+    ├── graphql               # GraphQLResponseDTO, PageRequestDTO, PageResponseDTO, GraphQLResponseUtils
+    ├── mapper                # MapperObject
+    └── util                  # Respuestas, campos, geografía, fecha/hora y enumeraciones
 ```
-com.issora.core/
-├── application/
-│   └── validation/        # OnCreate, OnUpdate
-├── domain/
-│   └── exception/         # ResourceNotFoundException
-└── infrastructure/
-    ├── dto/
-    │   ├── request/       # GenericRequest
-    │   └── response/      # GenericResponse, ResponseStatusDTO
-    ├── entity/            # GenericEntity
-    ├── graphql/
-    │   ├── dto/           # PageRequestDTO, PageResponseDTO, GraphQLResponseDTO
-    │   └── utils/         # GraphQLResponseUtils
-    ├── mapper/            # MapperObject
-    └── util/              # BaseResponseUtils, ConfigUtils, EMessage, EDirection
-```
----
 
-## Dependencies Principals
-| Dependencia                                       | Propósito                            |
-|---------------------------------------------------|--------------------------------------|
-| `spring-boot-starter`                             | Core de Spring Boot                  |
-| `spring-data-commons`                             | Paginación y repositorios            |
-| `spring-boot-starter-validation`                  | Validación con `@Valid`              |
-| `spring-web`                                      | Controladores REST (scope: provided) |
-| `jackson-annotations` / `jackson-datatype-jsr310` | Serialización JSON y fechas          |
+## Respuestas REST
 
-> **Note:** `spring-web` uses the `provided` scope and must be supplied by the consuming application. GraphQL helpers do not include a GraphQL server or schema; these belong to the consuming application.
+`ResponseStatusDTO<T>` contiene `isSuccess`, `message`, `errors` y `data`. Los mensajes de `EMessage` se serializan como texto. La fábrica `of` conserva el valor recibido en `errors`, incluso si es `null`; las respuestas REST correctas creadas por `BaseResponseUtils` usan `errors = null`.
 
----
-
-## Core Components
-### REST Responses
-
-**`ResponseStatusDTO`** — Standard DTO for HTTP responses.
 ```java
-ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, List.of(), data);
+ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, data);
 ResponseStatusDTO.fromBindingResult(bindingResult, EMessage.ERROR_VALIDATION);
 ```
 
-**`BaseResponseUtils`** — Utility methods for REST controllers.
+`BaseResponseUtils.responseCore` envuelve acciones de controladores REST:
 
 ```java
-// POST/PUT
+// Alta con validación: 201 si se completa; 400 si hay errores de validación.
 return BaseResponseUtils.responseCore(bindingResult, () -> service.create(dto));
-// GET by ID
+
+// Consulta: 200 con datos; 404 si el resultado es null.
 return BaseResponseUtils.responseCore(() -> service.findById(id));
-// DELETE
-return BaseResponseUtils.responseCore(() -> service.delete(id));
-// List response
-return BaseResponseUtils.responseCore(() -> PageResponseDTO.of(service.findPage(pageable)));
+
+// Acción sin datos de retorno: 200 si se completa.
+return BaseResponseUtils.responseCore(() -> { service.delete(id); });
+
+// Estado de éxito personalizado (con o sin BindingResult).
+return BaseResponseUtils.responseCore(bindingResult, HttpStatus.OK,
+        () -> service.update(dto));
+return BaseResponseUtils.responseCore(HttpStatus.CREATED,
+        () -> service.create(dto));
 ```
 
-### Configurable HTTP Status
+| Variante de `responseCore` | Éxito | Error de validación | Excepción o resultado `null` |
+| --- | --- | --- | --- |
+| `(binding, action)` | 201 | 400 | 500 ante excepción |
+| `(binding, status, action)` | `status` o 201 si es `null` | 400 | 500 ante excepción |
+| `(supplier)` | 200 | — | 404 ante excepción o resultado `null` |
+| `(runnable)` | 200 | — | 404 ante excepción |
+| `(status, supplier)` | `status` o 201 si es `null` | — | 404 ante excepción o resultado `null` |
+| `(status, runnable)` | `status` o 201 si es `null` | — | 404 ante excepción |
 
-```java
-// Update with validation and a 200 response
-return BaseResponseUtils.responseCore(
-        bindingResult, HttpStatus.OK, () -> service.update(dto));
+Las variantes con `BindingResult` aceptan un resultado `null` del `Supplier` como éxito. Los códigos indicados para error corresponden al comportamiento actual de la librería, no necesariamente a la clasificación semántica de cada excepción.
 
-// Create without BindingResult and return 201
-return BaseResponseUtils.responseCore(
-        HttpStatus.CREATED, () -> service.create(dto));
-
-// Operation without returned data (Runnable)
-return BaseResponseUtils.responseCore(HttpStatus.OK, () -> {
-    service.delete(id);
-});
-```
-
-The explicit status applies only to successful operations. Passing `null` as the
-status defaults to **201 CREATED**, including overloads without validation.
-
-| Overload | Success | Validation errors | Exception / missing result |
-|----------|---------|-------------------|----------------------------|
-| `responseCore(binding, action)` | 201 | 400 | 500 on exception |
-| `responseCore(binding, status, action)` | Supplied status, or 201 | 400 | 500 on exception |
-| `responseCore(supplier)` | 200 | — | 404 on exception or null result |
-| `responseCore(runnable)` | 200 | — | 404 on exception |
-| `responseCore(status, supplier)` | Supplied status, or 201 | — | 404 on exception or null result |
-| `responseCore(status, runnable)` | Supplied status, or 201 | — | 404 on exception |
-
-The validated `Supplier` overloads accept a null result as a successful response.
-`ResponseStatusDTO` contains `isSuccess`, `message`, `errors`, and `data`;
-its factories do not normalize null error lists.
-
-### Custom Success and Failure Responses
+Para personalizar **tanto** el estado y mensaje de éxito como los de fallo, usa `customResponse`:
 
 ```java
 return BaseResponseUtils.customResponse(
-        HttpStatus.OK,
-        HttpStatus.BAD_REQUEST,
-        EMessage.SUCCESSFUL,
-        EMessage.BAD_REQUEST,
+        HttpStatus.OK, HttpStatus.BAD_REQUEST,
+        EMessage.SUCCESSFUL, EMessage.BAD_REQUEST,
         () -> service.update(dto));
 ```
 
-A `Runnable` overload uses the same parameters for operations without data.
-These methods use the supplied failure status and message when the action throws;
-there is no automatic validation or null-result check.
+También hay una variante `Runnable` para operaciones sin datos. `customResponse` usa el estado y mensaje de fallo cuando la acción lanza una excepción; no valida automáticamente ni considera error un resultado `null`.
 
----
-### GraphQL Responses
+### Listas y mapeo de DTO
 
-**`GraphQLResponseDTO`** — Standard DTO for GraphQL operations.
+```java
+// Ambas devuelven CompletableFuture<ResponseEntity<?>> ya completado.
+BaseResponseUtils.list(dtos);
+BaseResponseUtils.listResponse(genericResponses);
+
+// Mapeo explícito, síncrono, en el hilo llamador.
+BaseResponseUtils.mappedList(entities,
+        entity -> new UserDTO(entity.getId(), entity.getName()));
+```
+
+`list` acepta cualquier tipo de elemento; `listResponse` requiere elementos `GenericResponse<?>`. Ambas devuelven 200 con la lista, o 204 sin cuerpo si es vacía o `null`. No copian la lista. `mappedList` también devuelve 200/204, requiere un mapper no nulo y propaga las excepciones del mapeo al llamador. Para entidades JPA/Hibernate con relaciones lazy, realiza el mapeo dentro del servicio transaccional mientras estén disponibles las relaciones; este método no abre transacciones. Si quieres separar el servicio de HTTP, convierte allí a DTO y llama a `list(dtos)` desde el controlador.
+
+`asyncList(() -> futuroDeLista)` recibe un `Supplier<CompletableFuture<List<T>>>` donde `T` implementa `GenericResponse<?>`. Produce 200 con elementos, 204 si la lista está vacía y 500 ante fallos del proveedor o del futuro. Una lista `null` provoca un fallo que se convierte en 500. No gestiona ejecutores, tiempos de espera, cancelación ni límites de concurrencia.
+
+`listMapped(entities, dtoClass)` es la variante heredada para `GenericEntity` y `GenericResponse<?>`: convierte mediante `MapperObject` en el *common pool*. Evita usarla con entidades JPA administradas o relaciones lazy. Ni `list` ni `listResponse` programan una tarea adicional; sus continuaciones no asíncronas pueden ejecutarse inmediatamente en el hilo llamador. Evita modificar las listas concurrentemente.
+
+## Respuestas GraphQL
+
+`GraphQLResponseDTO<T>` tiene `isSuccess`, `message`, `errors` y `data`. A diferencia del DTO REST, convierte los errores `null` en una lista vacía.
 
 ```java
 GraphQLResponseDTO.success(data);
+GraphQLResponseDTO.error(EMessage.BAD_REQUEST, "Entrada inválida");
 GraphQLResponseDTO.error(EMessage.INTERNAL_SERVER_ERROR, errors);
-GraphQLResponseDTO.error(EMessage.BAD_REQUEST, "Invalid input");
+
+GraphQLResponseUtils.responseCore(() -> service.findById(id));
+GraphQLResponseUtils.responseCore(() -> { service.delete(id); });
 ```
 
-**`GraphQLResponseUtils`** — Utility methods for GraphQL resolvers.
+En la variante `Supplier`, un resultado `null` se convierte en `RESOURCE_NOT_FOUND`; una excepción en cualquiera de las variantes se convierte en `INTERNAL_SERVER_ERROR`. La variante `Runnable` correcta devuelve datos `null`. Son mensajes del DTO, **no** códigos de estado HTTP. Las fábricas `error` registran el resultado a nivel ERROR; si se pasa un mensaje de error `null` a la variante `String`, se usa `EMessage.ERROR_GENERIC`.
 
-```java
-return GraphQLResponseUtils.responseCore(() -> service.findById(id));
-
-// Runnable: successful operation with null data
-return GraphQLResponseUtils.responseCore(() -> {
-    service.delete(id);
-});
-```
-
-`GraphQLResponseDTO` normalizes null error lists to an empty list. Its `error`
-factories log the response at ERROR level; the single-string variant substitutes
-`EMessage.ERROR_GENERIC` when the error is null. `GraphQLResponseUtils` returns
-`RESOURCE_NOT_FOUND` for a null supplier result and `INTERNAL_SERVER_ERROR` when
-an action throws. These are DTO messages, not HTTP status codes.
-
----
-
-### Pagination
-
-**`PageRequestDTO`** — Standard pagination request.
+## Paginación
 
 ```java
 PageRequestDTO request = new PageRequestDTO(0, 10, "name", EDirection.ASC);
 Pageable pageable = request.toPageable();
-```
 
-**`PageResponseDTO`** — Standard pagination response.
-
-```java
-PageResponseDTO.of(page); // Converts Page<T>; null produces an empty response
+PageResponseDTO.of(page); // Convierte Page<T>; null genera una respuesta vacía.
 PageResponseDTO.empty();
 PageResponseDTO.of(content, pageNumber, size, totalElements, totalPages);
 ```
----
 
-`toPageable()` uses page 0 for a null or negative page. A null size, a size of
-0 or less, or a size above 100 falls back to **10** (it is not clamped to 100).
-A blank `sortBy` disables sorting; a null direction defaults to `ASC`.
-`PageResponseDTO` contains `content`, `page`, `size`, `totalElements`, and
-`totalPages`, and normalizes null content to an empty list.
+`PageRequestDTO` usa página 0 si la página es nula o negativa. Un tamaño nulo, menor o igual a 0, o superior a 100 se reemplaza por **10** (no se reduce a 100). `sortBy` nulo o vacío desactiva la ordenación; `direction` nula usa `ASC` (también existe `DESC`). Valida los campos de ordenación permitidos en tu aplicación.
 
-### Object Mapping
+`PageResponseDTO` contiene `content`, `page`, `size`, `totalElements` y `totalPages`; si `content` es `null`, lo reemplaza por una lista vacía. Pagina la consulta antes de construir la respuesta: el límite de `PageRequestDTO` no limita listas ya cargadas.
 
-**`MapperObject`** — Utilities for object conversion.
+#### Uso de `PageResponseDTO` y `PageRequestDTO` en controladores REST
+```java
+// Controllador REST con paginación y validación de solicitud.
+@GetMapping("/list")
+public ResponseEntity<ResponseStatusDTO<PageResponseDTO<UserResponseDTO>>> list(@Valid PageRequestDTO pageRequestDTO) {
+    return BaseResponseUtils.responseCore(() -> userService.list(pageRequestDTO));
+}
+```
+```java
+// Servicio
+@Transactional(readOnly = true)
+public PageResponseDTO<UserResponseDTO> list(PageRequestDTO pageRequestDTO) {
+    var pageable = pageRequestDTO.toPageable();
+    var users = userRepository.findAll(pageable);
+    return PageResponseDTO.of(users.map(UserResponseDTO::toDTO));
+}
+```
+
+
+## Mapeo de objetos
 
 ```java
-Map<String, Object> map = MapperObject.toMap(entity, "excludedField");
+Map<String, Object> map = MapperObject.toMap(entity, "campoExcluido");
 MyDTO dto = MapperObject.toEntity(map, MyDTO.class);
-
 String json = MapperObject.toJson(entity);
-MyEntity entity = MapperObject.fromJson(json, MyEntity.class);
+MyEntity restored = MapperObject.fromJson(json, MyEntity.class);
 ```
 
----
+`MapperObject` utiliza un `ObjectMapper` compartido, con soporte de fechas Java, acceso a campos privados e ignorando propiedades desconocidas al deserializar. `toMap` requiere un origen no nulo; `toEntity` requiere mapa y clase no nulos. `getInstance()` expone el mapper compartido: si lo configuras de nuevo, afectas a todos sus usos. No garantiza una conversión segura de proxies, relaciones cíclicas o grafos JPA/Hibernate arbitrarios; elige explícitamente los datos públicos que quieras exponer.
 
-### Base Interfaces
+## Interfaces y validación
 
-**`GenericEntity`** — Base interface for entities.
+`GenericEntity` define `collectionName()` con el nombre simple de la clase por defecto. `GenericRequest<T extends GenericEntity>` extiende `GenericEntity` y exige `toEntity(Object id)`. `GenericResponse<T extends GenericEntity>` ofrece `listAttributes()`, que devuelve los nombres de los campos declarados en la clase de respuesta.
 
-```java
-public class User implements GenericEntity {
-    // collectionName() returns "User" by default
-}
-```
-
-**`GenericRequest`** — Base interface for request DTOs.
+Los grupos `OnCreate` y `OnUpdate` permiten activar restricciones según la operación:
 
 ```java
-public record CreateUserRequest(String name) implements GenericRequest<User> {
-
-    @Override
-    public User toEntity(Object id) {
-        return new User(id, name);
-    }
-}
-```
-
----
-
-### Validation Groups
-
-```java
-public record CreateUserRequest(
-
-    @NotBlank(groups = OnCreate.class)
-    String name,
-
-    @NotBlank(groups = OnUpdate.class)
-    String code
+public record UserRequest(
+        @NotBlank(groups = OnCreate.class) String name,
+        @NotBlank(groups = OnUpdate.class) String code
 ) {}
-```
 
-Controller example:
-
-```java
+// En un controlador Spring MVC:
 @PostMapping
-public ResponseEntity<?> create(
-    @Validated(OnCreate.class)
-    @RequestBody CreateUserRequest request
-) {
-    ...
+public ResponseEntity<?> create(@Validated(OnCreate.class) @RequestBody UserRequest request,
+                                BindingResult bindingResult) {
+    return BaseResponseUtils.responseCore(bindingResult, () -> service.create(request));
 }
 ```
 
----
-
-### Date and Time Utilities
-
-**`ConfigUtils`** — Provides the standard Peru time zone.
+## Utilidades de campos, geografía y tiempo
 
 ```java
+FieldParserUtils.parse("name,email");
+FieldParserUtils.parse("name,email", "email"); // ["name"]
+
+CoordinateDTO point = new CoordinateDTO(-13.65, -73.36);
+GeoUtils.isPointInside(point, polygon);
+GeoUtils.isPointInsideAndahuaylas(point);
+GeoUtils.isPointInsideSanJeronimo(point);
+double km = GeoUtils.haversineKm(point, anotherPoint);
+double score = GeoUtils.distanceScore(km, maxDistanceKm);
+
 LocalDateTime now = ConfigUtils.nowLocal();
 ZonedDateTime zoned = ConfigUtils.nowZoned();
+Clock clock = ConfigUtils.getPeruClock();
 ```
 
----
+`FieldParserUtils.parse` separa por comas y recorta espacios; la variante con exclusiones elimina campos vacíos y los nombres indicados (coincidencia exacta). Lanza `IllegalArgumentException` si la entrada es nula o vacía, o si no queda ningún campo permitido tras las exclusiones. La variante sin exclusiones no filtra elementos vacíos individuales; valida los nombres permitidos antes de usarlos en consultas.
 
-## Enums
+`CoordinateDTO` acepta pares de latitud/longitud como `double` o `BigDecimal`. `GeoUtils.isPointInside` comprueba un punto respecto a un polígono proporcionado; `CityPolygon` incluye `ANDAHUAYLAS_ZONE` y `SAN_JERONIMO_ZONE` para las dos funciones específicas. `haversineKm` calcula distancia aproximada en kilómetros; `distanceScore` devuelve un valor entre 0 y 1, o 0,5 cuando el máximo es menor o igual a cero. `ConfigUtils` usa la zona horaria de Perú.
 
-### `EMessage`
+## Modelos de integración
 
-Standard response messages.
+`application.model` contiene `UserPort` y `ApplicationPort` (modelos de usuario y aplicación/rol), `EOsType` (`ANDROID`, `IOS`, `WEB`) y DTO de solicitud/respuesta para usuarios, dispositivos y notificaciones. Son contratos de datos compartidos; esta librería no implementa servicios de usuarios, persistencia, envío de notificaciones ni clientes de otros microservicios. Consulta las clases en `src/main/java/com/issora/core/application/model/` para sus campos y tipos exactos.
 
-| Constant                | Message                          |
-|-------------------------|----------------------------------|
-| `SUCCESSFUL`            | Successful operation             |
-| `ERROR_VALIDATION`      | Validation failed                |
-| `RESOURCE_NOT_FOUND`    | Resource not found               |
-| `BAD_REQUEST`           | Bad request                      |
-| `INTERNAL_SERVER_ERROR` | Internal server error            |
-| `UNAUTHORIZED`          | Not Unauthorized                 |
-| `AUTHORIZED`            | Authorization successful         |
-| `UNAUTHENTICATED`       | Not authenticated                |
-| `AUTHENTICATED`         | Authenticated successfully       |
-| `UNSUPPORTED_REVERSAL`  | Unsupported reversal operation   |
-| `ERROR_GENERIC`         | An error has occurred            |
+## Compatibilidad y seguridad
 
-### `EDirection`
+Los códigos HTTP anteriores describen el comportamiento existente para mantener la compatibilidad: las consultas y acciones sin validación pueden responder 404 ante **cualquier** excepción, y las variantes con validación responden 201 por defecto. Las excepciones pueden incluir su mensaje en la respuesta REST o GraphQL; si es `null`, se utiliza `EMessage.ERROR_GENERIC`. No expongas información sensible en esos mensajes y define una política de errores propia si tu aplicación necesita respuestas públicas seguras. IssoraCore no impone base de datos, driver SQL, pool de conexiones, transacciones ni configuración de despliegue.
 
-Sorting direction.
+## Desarrollo
 
-- `ASC`
-- `DESC`
-
----
-
-## Robustez, compatibilidad y uso con Spring MVC
-
-La base de compatibilidad es Java 21 y Spring Boot 4. Las firmas existentes,
-los códigos HTTP predeterminados se mantienen. En 0.1.5, las respuestas REST
-de éxito usan `errors = null`; GraphQL conserva una lista vacía. Las variantes
-antiguas de consulta y eliminación de `responseCore` siguen devolviendo 404
-cuando capturan una excepción, y las variantes con validación devuelven 201.
-Los mensajes de excepción existentes siguen siendo parte de la respuesta;
-cuando son nulos se utiliza `EMessage.ERROR_GENERIC`.
-
-Esta política conserva consumidores existentes, pero los mensajes internos
-pueden contener información sensible. Una futura política de errores con
-clasificación de excepciones y mensajes públicos seguros deberá adoptarse
-explícitamente; no está implementada en esta revisión.
-
-### Listas y ejecución
-
-- `list` y `listResponse` devuelven un `CompletableFuture` ya completado:
-  200 con la lista, o 204 para una lista vacía o nula.
-- No programan una tarea adicional. Las continuaciones no asíncronas pueden
-  ejecutarse inmediatamente en el hilo llamador; revise continuaciones costosas.
-- `asyncList` transforma tanto excepciones inmediatas del proveedor como
-  fallos del futuro en una respuesta 500. No administra executor, timeout,
-  cancelación ni límites de concurrencia; corresponden a la aplicación.
-- `listMapped(entities, dtoClass)` conserva su ejecución antigua en el
-  common pool. No se recomienda para entidades JPA administradas.
-- Las listas suministradas no se copian: no deben modificarse concurrentemente.
-
-### Mapeo explícito para DTO y JPA/Hibernate
-
-La alternativa `mappedList` acepta objetos que no implementan interfaces
-de IssoraCore y evita la conversión intermedia a Map:
-
-```java
-// Dentro de un servicio transaccional, con las relaciones necesarias disponibles:
-return BaseResponseUtils.mappedList(entities,
-        entity -> new UserDTO(entity.getId(), entity.getName()));
-```
-
-El mapeo se ejecuta en el hilo llamador y propaga sus excepciones al llamador.
-No inicia transacciones ni carga relaciones de forma controlada. Invocarlo en
-un controlador después de cerrar la transacción no resuelve relaciones lazy.
-Para mantener el servicio independiente de HTTP, convierta allí a DTO y use
-`BaseResponseUtils.list(dtos)` desde el controlador.
-
-Seleccione explícitamente los campos públicos. El mapper JSON antiguo conserva
-su acceso a campos privados y no garantiza conversión segura de proxies,
-relaciones cíclicas ni grafos arbitrarios de Hibernate.
-
-### Escalabilidad
-
-IssoraCore no impone driver SQL, dialecto, pool de conexiones ni base de datos.
-La aplicación consumidora gestiona las consultas, transacciones y despliegue.
-
-Utilice consultas paginadas antes de construir las respuestas. El máximo de
-100 en `PageRequestDTO` solo aplica cuando se utiliza `toPageable()`; no
-limita listas previamente cargadas. Los campos de ordenación deben validarse
-según los permitidos por cada aplicación.
-
-Las pruebas de regresión cubren contratos de respuestas, valores nulos,
-errores asíncronos, mapeo explícito y conversiones concurrentes. No constituyen
-un benchmark ni certifican una cantidad de peticiones por segundo. Quedan
-pendientes pruebas en una aplicación MVC con Hibernate y una base SQL real,
-medición de consultas, latencia p95/p99, memoria y recuperación tras sobrecarga.
-
-
-## Development
-
-Run the regression suite with:
+Para ejecutar las pruebas de regresión:
 
 ```bash
 ./mvnw test
 ```
 
-## License
-
-MIT License
+Las pruebas existentes no son un benchmark ni verifican el rendimiento en una aplicación MVC con Hibernate y una base SQL real.

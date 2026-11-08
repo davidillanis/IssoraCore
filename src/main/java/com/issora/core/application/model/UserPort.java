@@ -1,5 +1,7 @@
 package com.issora.core.application.model;
 
+import com.issora.core.application.model.dto.response.UserResponsePortDTO;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -160,5 +162,9 @@ public class UserPort {
                 ", updatedAt=" + updatedAt +
                 ", applications=" + applications +
                 '}';
+    }
+
+    public UserResponsePortDTO toUserResponsePort(){
+        return new UserResponsePortDTO(id, name, lastName, dni, phone, birthDate, address, email, enabled, emailVerified, createdAt, updatedAt);
     }
 }
