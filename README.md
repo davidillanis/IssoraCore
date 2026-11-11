@@ -2,7 +2,7 @@
 
 Librería Java para aplicaciones Spring Boot que reúne respuestas REST y GraphQL, paginación, validación, mapeo de objetos y utilidades comunes. Se distribuye como JAR; no inicia un servidor ni proporciona controladores o esquemas GraphQL.
 
-**Coordenadas Maven:** `com.issora.core:issora-core:0.2.3` · **Java:** 21 · **Spring Boot:** 4.1.0
+**Coordenadas Maven:** `com.issora.core:issora-core:0.2.8` · **Java:** 21 · **Spring Boot:** 4.1.0
 
 ## Instalación
 
@@ -18,7 +18,7 @@ En el `pom.xml` de la aplicación consumidora:
 <dependency>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.2.3</version>
+    <version>0.2.8</version>
 </dependency>
 ```
 
@@ -41,7 +41,7 @@ La aplicación consumidora debe aportar `spring-web` (declarado con alcance `pro
 ```text
 com.issora.core
 ├── application
-│   ├── model                 # UserPort, ApplicationPort, DTO de usuarios/notificaciones y EOsType
+│   ├── model                 # UserPort, ApplicationPort, DTO de usuarios/notificaciones/billeteras y EOsType
 │   └── validation            # OnCreate, OnUpdate
 ├── domain/exception          # ResourceNotFoundException
 └── infrastructure
@@ -150,14 +150,16 @@ PageResponseDTO.of(content, pageNumber, size, totalElements, totalPages);
 
 `PageResponseDTO` contiene `content`, `page`, `size`, `totalElements` y `totalPages`; si `content` es `null`, lo reemplaza por una lista vacía. Pagina la consulta antes de construir la respuesta: el límite de `PageRequestDTO` no limita listas ya cargadas.
 
-#### Uso de `PageResponseDTO` y `PageRequestDTO` en controladores REST
+### Uso de `PageResponseDTO` y `PageRequestDTO` en controladores REST
+
 ```java
-// Controllador REST con paginación y validación de solicitud.
+// Controlador REST con paginación.
 @GetMapping("/list")
 public ResponseEntity<ResponseStatusDTO<PageResponseDTO<UserResponseDTO>>> list(@Valid PageRequestDTO pageRequestDTO) {
     return BaseResponseUtils.responseCore(() -> userService.list(pageRequestDTO));
 }
 ```
+
 ```java
 // Servicio
 @Transactional(readOnly = true)
@@ -168,6 +170,7 @@ public PageResponseDTO<UserResponseDTO> list(PageRequestDTO pageRequestDTO) {
 }
 ```
 
+`@Valid` por sí solo no impone límites a `PageRequestDTO`: `toPageable()` aplica los valores predeterminados descritos arriba. Si necesitas rechazar entradas inválidas en lugar de sustituirlas, añade validación en la aplicación consumidora.
 
 ## Mapeo de objetos
 
@@ -224,7 +227,18 @@ Clock clock = ConfigUtils.getPeruClock();
 
 ## Modelos de integración
 
-`application.model` contiene `UserPort` y `ApplicationPort` (modelos de usuario y aplicación/rol), `EOsType` (`ANDROID`, `IOS`, `WEB`) y DTO de solicitud/respuesta para usuarios, dispositivos y notificaciones. Son contratos de datos compartidos; esta librería no implementa servicios de usuarios, persistencia, envío de notificaciones ni clientes de otros microservicios. Consulta las clases en `src/main/java/com/issora/core/application/model/` para sus campos y tipos exactos.
+`application.model` contiene `UserPort` y `ApplicationPort` (modelos de usuario y aplicación/rol), `EOsType` (`ANDROID`, `IOS`, `WEB`) y DTO de solicitud/respuesta para usuarios, dispositivos, notificaciones y billeteras.
+
+Entre los contratos de billetera se incluyen:
+
+| DTO | Campos |
+| --- | --- |
+| `WalletAdjustmentRequestPortDTO` | `userId` (`UUID`), `amount` (`BigDecimal`), `message`, `idempotencyKey` |
+| `TransferRequestPortDTO` | `userSenderId` y `userReceiverId` (`UUID`), `amount` (`BigDecimal`), `description` |
+| `WalletResponsePortDTO` | `id`, saldos (`balance`, `availableBalance`, `blockedBalance`), `currency`, `version`, `status` y fechas de creación/actualización |
+| `WalletTransactionResponsePortDTO` | `id`, `amount`, saldos anterior/posterior, `idempotencyKey`, `description`, `externalReference`, `paymentMethod`, `type`, `status` y fecha de creación |
+
+Son contratos de datos compartidos; esta librería no implementa servicios de usuarios o billeteras, persistencia, transferencias, control de idempotencia, envío de notificaciones ni clientes de otros microservicios. Consulta las clases en `src/main/java/com/issora/core/application/model/` para sus campos y tipos exactos.
 
 ## Compatibilidad y seguridad
 
