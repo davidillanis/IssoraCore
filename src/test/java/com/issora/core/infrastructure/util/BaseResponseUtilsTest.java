@@ -1,9 +1,14 @@
 package com.issora.core.infrastructure.util;
 
+import com.issora.core.domain.exception.ResourceNotFoundException;
 import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
 import com.issora.core.infrastructure.mapper.MapperObject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BeanPropertyBindingResult;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -12,30 +17,124 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BaseResponseUtilsTest {
     @Test
-    void legacySuccessAndFailureContractsRemainStable() {
+    void successContractsRemainStableAndUnexpectedFailuresAreServerErrors() {
         var success = BaseResponseUtils.responseCore((Supplier<Object>) () -> "payload");
         assertEquals(HttpStatus.OK, success.getStatusCode());
         assertEquals("{\"isSuccess\":true,\"message\":\"Successful operation\",\"errors\":null,\"data\":\"payload\"}",
                 MapperObject.toJson(success.getBody()));
         var failure = BaseResponseUtils.responseCore((Supplier<Object>) () -> {
-            throw new IllegalStateException("legacy message");
+            throw new IllegalStateException("private diagnostic");
         });
-        assertEquals(HttpStatus.NOT_FOUND, failure.getStatusCode());
-        assertEquals(List.of("legacy message"), failure.getBody().errors());
+        assertFailure(failure, HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR,
+                EMessage.ERROR_GENERIC.getMessage());
         var binding = new BeanPropertyBindingResult(new Object(), "request");
         assertEquals(HttpStatus.CREATED,
                 BaseResponseUtils.responseCore(binding, (Supplier<Object>) () -> "created").getStatusCode());
     }
 
     @Test
+    void missingResourcesAreNotFoundAcrossOverloads() {
+        Supplier<Object> missing = () -> { throw new ResourceNotFoundException("secret resource id"); };
+        Runnable deleteMissing = () -> { throw new ResourceNotFoundException("secret resource id"); };
+        var binding = new BeanPropertyBindingResult(new Object(), "request");
+        assertFailure(BaseResponseUtils.responseCore(missing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(HttpStatus.ACCEPTED, missing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(deleteMissing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(HttpStatus.ACCEPTED, deleteMissing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, missing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, HttpStatus.ACCEPTED, missing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, deleteMissing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, HttpStatus.ACCEPTED, deleteMissing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.responseCore((Supplier<Object>) () -> null), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.customResponse(HttpStatus.OK, HttpStatus.BAD_REQUEST,
+                EMessage.SUCCESSFUL, EMessage.BAD_REQUEST, missing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+        assertFailure(BaseResponseUtils.customResponse(HttpStatus.OK, HttpStatus.BAD_REQUEST,
+                EMessage.SUCCESSFUL, EMessage.BAD_REQUEST, deleteMissing), HttpStatus.NOT_FOUND,
+                EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+    }
+
+    @Test
+    void unexpectedFailuresNeverExposeDiagnosticsOrUseCustomFailureStatus() {
+        Supplier<Object> fail = () -> { throw new IllegalStateException("private diagnostic"); };
+        Runnable failVoid = () -> { throw new IllegalStateException("private diagnostic"); };
+        var binding = new BeanPropertyBindingResult(new Object(), "request");
+        assertFailure(BaseResponseUtils.responseCore(failVoid), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(HttpStatus.ACCEPTED, failVoid), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(HttpStatus.ACCEPTED, fail), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, fail), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, HttpStatus.ACCEPTED, fail), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, failVoid), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, HttpStatus.ACCEPTED, failVoid), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.customResponse(HttpStatus.OK, HttpStatus.BAD_REQUEST,
+                EMessage.SUCCESSFUL, EMessage.BAD_REQUEST, fail), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.customResponse(HttpStatus.OK, HttpStatus.BAD_REQUEST,
+                EMessage.SUCCESSFUL, EMessage.BAD_REQUEST, failVoid), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.customResponse(HttpStatus.OK, EMessage.SUCCESSFUL, fail),
+                HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.customResponse(HttpStatus.OK, EMessage.SUCCESSFUL, failVoid),
+                HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+    }
+
+    @Test
+    void customSuccessStatusAndMessageRemainConfigurable() {
+        var response = BaseResponseUtils.customResponse(HttpStatus.ACCEPTED, EMessage.AUTHORIZED,
+                (Supplier<String>) () -> "payload");
+        assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
+        assertEquals(EMessage.AUTHORIZED, response.getBody().message());
+        assertEquals("payload", response.getBody().data());
+        assertEquals(HttpStatus.ACCEPTED, BaseResponseUtils.customResponse(
+                HttpStatus.ACCEPTED, EMessage.AUTHORIZED, (Runnable) () -> {}).getStatusCode());
+    }
+
+    @Test
+    void bindingErrorsReturnBadRequestWithoutRunningTheAction() {
+        var binding = new BeanPropertyBindingResult(new Object(), "request");
+        binding.reject("invalid", "Invalid request");
+        var result = BaseResponseUtils.responseCore(binding,
+                (Supplier<Object>) () -> { throw new IllegalStateException("action should not run"); });
+        assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
+        assertEquals(EMessage.ERROR_VALIDATION, result.getBody().message());
+    }
+
+    @Test
     void missingExceptionMessagesDoNotBreakErrorResponses() {
         Runnable fail = () -> { throw new RuntimeException(); };
         var binding = new BeanPropertyBindingResult(new Object(), "request");
-        assertEquals(HttpStatus.NOT_FOUND, BaseResponseUtils.responseCore(fail).getStatusCode());
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, BaseResponseUtils.responseCore(binding, fail).getStatusCode());
-        var custom = BaseResponseUtils.customResponse(HttpStatus.OK, HttpStatus.BAD_REQUEST,
-                EMessage.SUCCESSFUL, EMessage.BAD_REQUEST, fail);
-        assertEquals(List.of(EMessage.ERROR_GENERIC.getMessage()), custom.getBody().errors());
+        assertFailure(BaseResponseUtils.responseCore(fail), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+        assertFailure(BaseResponseUtils.responseCore(binding, fail), HttpStatus.INTERNAL_SERVER_ERROR,
+                EMessage.INTERNAL_SERVER_ERROR, EMessage.ERROR_GENERIC.getMessage());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void unexpectedFailureKeepsItsDiagnosticInServerLogs(CapturedOutput output) {
+        var response = BaseResponseUtils.responseCore((Supplier<Object>) () -> {
+            throw new IllegalStateException("private diagnostic");
+        });
+        assertFailure(response, HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR,
+                EMessage.ERROR_GENERIC.getMessage());
+        assertTrue(output.getOut().contains("REST operation failed"));
+        assertTrue(output.getOut().contains("IllegalStateException: private diagnostic"));
     }
 
     @Test
@@ -51,14 +150,19 @@ class BaseResponseUtilsTest {
 
     @Test
     void asyncErrorsAreReturnedForImmediateAndFutureFailures() {
-        var immediate = BaseResponseUtils.asyncList(() -> { throw new RuntimeException(); }).join();
+        var immediate = BaseResponseUtils.asyncList(() -> { throw new RuntimeException("private diagnostic"); }).join();
         var deferred = BaseResponseUtils.asyncList(() ->
-                CompletableFuture.failedFuture(new RuntimeException())).join();
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, immediate.getStatusCode());
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, deferred.getStatusCode());
-        assertFalse(((ResponseStatusDTO) immediate.getBody()).errors().isEmpty());
-        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR,
-                BaseResponseUtils.asyncList(() -> null).join().getStatusCode());
+                CompletableFuture.failedFuture(new RuntimeException("private diagnostic"))).join();
+        assertAsyncFailure(immediate, HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR);
+        assertAsyncFailure(deferred, HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR);
+        assertAsyncFailure(BaseResponseUtils.asyncList(() -> null).join(),
+                HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR);
+        assertAsyncFailure(BaseResponseUtils.asyncList(() -> {
+            throw new ResourceNotFoundException("private diagnostic");
+        }).join(), HttpStatus.NOT_FOUND, EMessage.RESOURCE_NOT_FOUND);
+        assertAsyncFailure(BaseResponseUtils.asyncList(() ->
+                CompletableFuture.failedFuture(new ResourceNotFoundException("private diagnostic"))).join(),
+                HttpStatus.NOT_FOUND, EMessage.RESOURCE_NOT_FOUND);
     }
 
     @Test
@@ -75,5 +179,26 @@ class BaseResponseUtilsTest {
                 () -> BaseResponseUtils.mappedList(List.of(1), value -> {
                     throw new IllegalStateException("mapping failure");
                 }));
+    }
+
+    private static void assertAsyncFailure(ResponseEntity<?> response, HttpStatus status, EMessage message) {
+        assertEquals(status, response.getStatusCode());
+        assertTrue(response.getBody() instanceof ResponseStatusDTO<?>);
+        var body = (ResponseStatusDTO<?>) response.getBody();
+        assertFalse(body.isSuccess());
+        assertEquals(message, body.message());
+        assertEquals(List.of(message == EMessage.RESOURCE_NOT_FOUND
+                ? EMessage.RESOURCE_NOT_FOUND.getMessage() : EMessage.ERROR_GENERIC.getMessage()), body.errors());
+        assertFalse(MapperObject.toJson(body).contains("private diagnostic"));
+    }
+
+    private static void assertFailure(ResponseEntity<? extends ResponseStatusDTO<?>> response,
+                                      HttpStatus status, EMessage message, String publicError) {
+        assertEquals(status, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertFalse(response.getBody().isSuccess());
+        assertEquals(message, response.getBody().message());
+        assertEquals(List.of(publicError), response.getBody().errors());
+        assertFalse(MapperObject.toJson(response.getBody()).contains("private diagnostic"));
     }
 }

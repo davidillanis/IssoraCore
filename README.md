@@ -80,27 +80,26 @@ return BaseResponseUtils.responseCore(HttpStatus.CREATED,
         () -> service.create(dto));
 ```
 
-| Variante de `responseCore` | Éxito | Error de validación | Excepción o resultado `null` |
-| --- | --- | --- | --- |
-| `(binding, action)` | 201 | 400 | 500 ante excepción |
-| `(binding, status, action)` | `status` o 201 si es `null` | 400 | 500 ante excepción |
-| `(supplier)` | 200 | — | 404 ante excepción o resultado `null` |
-| `(runnable)` | 200 | — | 404 ante excepción |
-| `(status, supplier)` | `status` o 201 si es `null` | — | 404 ante excepción o resultado `null` |
-| `(status, runnable)` | `status` o 201 si es `null` | — | 404 ante excepción |
+| Variante de `responseCore` | Éxito | Error de validación | Recurso ausente | Excepción inesperada |
+| --- | --- | --- | --- | --- |
+| `(binding, action)` | 201 | 400 | 404 ante `ResourceNotFoundException` | 500 |
+| `(binding, status, action)` | `status` o 201 si es `null` | 400 | 404 ante `ResourceNotFoundException` | 500 |
+| `(supplier)` | 200 | — | 404 ante `null` o `ResourceNotFoundException` | 500 |
+| `(runnable)` | 200 | — | 404 ante `ResourceNotFoundException` | 500 |
+| `(status, supplier)` | `status` o 201 si es `null` | — | 404 ante `null` o `ResourceNotFoundException` | 500 |
+| `(status, runnable)` | `status` o 201 si es `null` | — | 404 ante `ResourceNotFoundException` | 500 |
 
-Las variantes con `BindingResult` aceptan un resultado `null` del `Supplier` como éxito. Los códigos indicados para error corresponden al comportamiento actual de la librería, no necesariamente a la clasificación semántica de cada excepción.
+Las variantes con `BindingResult` aceptan un resultado `null` del `Supplier` como éxito. Solo los errores de `BindingResult` se clasifican como entrada inválida (400); no se convierte automáticamente cualquier excepción de argumento en 400. El cuerpo de un 404 usa el error público `"Resource not found"` y el de un 500, `"An error has occurred"`: ninguno publica el mensaje de la excepción. Los fallos inesperados se registran en el servidor con su traza.
 
-Para personalizar **tanto** el estado y mensaje de éxito como los de fallo, usa `customResponse`:
+Para personalizar el estado y mensaje de **éxito**, usa `customResponse`:
 
 ```java
 return BaseResponseUtils.customResponse(
-        HttpStatus.OK, HttpStatus.BAD_REQUEST,
-        EMessage.SUCCESSFUL, EMessage.BAD_REQUEST,
+        HttpStatus.OK, EMessage.SUCCESSFUL,
         () -> service.update(dto));
 ```
 
-También hay una variante `Runnable` para operaciones sin datos. `customResponse` usa el estado y mensaje de fallo cuando la acción lanza una excepción; no valida automáticamente ni considera error un resultado `null`.
+También hay una variante `Runnable` para operaciones sin datos. Las firmas antiguas con `statusFail` y `messageFail` siguen disponibles, pero están obsoletas: esos parámetros ya no alteran la clasificación de errores. `customResponse` devuelve 404 para `ResourceNotFoundException` y 500 para fallos inesperados; no valida automáticamente ni considera error un resultado `null`. Esta clasificación y la eliminación de mensajes de excepción en `errors` cambian el contrato anterior de respuestas.
 
 ### Listas y mapeo de DTO
 
@@ -116,7 +115,7 @@ BaseResponseUtils.mappedList(entities,
 
 `list` acepta cualquier tipo de elemento; `listResponse` requiere elementos `GenericResponse<?>`. Ambas devuelven 200 con la lista, o 204 sin cuerpo si es vacía o `null`. No copian la lista. `mappedList` también devuelve 200/204, requiere un mapper no nulo y propaga las excepciones del mapeo al llamador. Para entidades JPA/Hibernate con relaciones lazy, realiza el mapeo dentro del servicio transaccional mientras estén disponibles las relaciones; este método no abre transacciones. Si quieres separar el servicio de HTTP, convierte allí a DTO y llama a `list(dtos)` desde el controlador.
 
-`asyncList(() -> futuroDeLista)` recibe un `Supplier<CompletableFuture<List<T>>>` donde `T` implementa `GenericResponse<?>`. Produce 200 con elementos, 204 si la lista está vacía y 500 ante fallos del proveedor o del futuro. Una lista `null` provoca un fallo que se convierte en 500. No gestiona ejecutores, tiempos de espera, cancelación ni límites de concurrencia.
+`asyncList(() -> futuroDeLista)` recibe un `Supplier<CompletableFuture<List<T>>>` donde `T` implementa `GenericResponse<?>`. Produce 200 con elementos, 204 si la lista está vacía, 404 para `ResourceNotFoundException` y 500 ante otros fallos del proveedor o del futuro. Una lista `null` provoca un fallo que se convierte en 500. Las respuestas no incluyen mensajes de excepción; el diagnóstico se registra en el servidor. No gestiona ejecutores, tiempos de espera, cancelación ni límites de concurrencia.
 
 `listMapped(entities, dtoClass)` es la variante heredada para `GenericEntity` y `GenericResponse<?>`: convierte mediante `MapperObject` en el *common pool*. Evita usarla con entidades JPA administradas o relaciones lazy. Ni `list` ni `listResponse` programan una tarea adicional; sus continuaciones no asíncronas pueden ejecutarse inmediatamente en el hilo llamador. Evita modificar las listas concurrentemente.
 
@@ -133,7 +132,7 @@ GraphQLResponseUtils.responseCore(() -> service.findById(id));
 GraphQLResponseUtils.responseCore(() -> { service.delete(id); });
 ```
 
-En la variante `Supplier`, un resultado `null` se convierte en `RESOURCE_NOT_FOUND`; una excepción en cualquiera de las variantes se convierte en `INTERNAL_SERVER_ERROR`. La variante `Runnable` correcta devuelve datos `null`. Son mensajes del DTO, **no** códigos de estado HTTP. Las fábricas `error` registran el resultado a nivel ERROR; si se pasa un mensaje de error `null` a la variante `String`, se usa `EMessage.ERROR_GENERIC`.
+En la variante `Supplier`, un resultado `null` se convierte en `RESOURCE_NOT_FOUND`; `ResourceNotFoundException` tiene el mismo resultado en ambas variantes. Otras excepciones producen `INTERNAL_SERVER_ERROR` con el texto público `"An error has occurred"`. La variante `Runnable` correcta devuelve datos `null`. Son mensajes del DTO, **no** códigos de estado HTTP. `GraphQLResponseUtils` registra las excepciones inesperadas con su traza en el servidor; las fábricas `GraphQLResponseDTO.error` no registran el DTO ni el mensaje suministrado. Si se pasa un error `null` a la variante `String`, se usa `EMessage.ERROR_GENERIC`.
 
 ## Paginación
 

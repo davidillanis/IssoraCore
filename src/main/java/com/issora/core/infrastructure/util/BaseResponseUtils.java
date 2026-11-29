@@ -1,15 +1,19 @@
 package com.issora.core.infrastructure.util;
 
+import com.issora.core.domain.exception.ResourceNotFoundException;
 import com.issora.core.infrastructure.dto.response.GenericResponse;
 import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
 import com.issora.core.infrastructure.entity.GenericEntity;
 import com.issora.core.infrastructure.mapper.MapperObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindingResult;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 import java.util.function.Function;
 import java.util.Objects;
@@ -28,6 +32,8 @@ import java.util.Objects;
  * <p>This class is static and non-instantiable.
  */
 public final class BaseResponseUtils {
+
+    private static final Logger log = LoggerFactory.getLogger(BaseResponseUtils.class);
 
     private BaseResponseUtils() {
     }
@@ -49,7 +55,7 @@ public final class BaseResponseUtils {
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, result));
         } catch (Exception e) {
-            return internalError(e);
+            return errorResponse(e);
         }
     }
 
@@ -63,7 +69,7 @@ public final class BaseResponseUtils {
 
             return ResponseEntity.status(status).body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, result));
         } catch (Exception e) {
-            return internalError(e);
+            return errorResponse(e);
         }
     }
 
@@ -83,7 +89,7 @@ public final class BaseResponseUtils {
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null));
         } catch (Exception e) {
-            return internalError(e);
+            return errorResponse(e);
         }
     }
 
@@ -97,7 +103,7 @@ public final class BaseResponseUtils {
 
             return ResponseEntity.status(status).body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null));
         } catch (Exception e) {
-            return internalError(e);
+            return errorResponse(e);
         }
     }
 
@@ -105,14 +111,14 @@ public final class BaseResponseUtils {
      * Executes a {@code DELETE} operation and returns a standard success or not found response.
      *
      * @param action The delete action
-     * @return       200 OK if successful, 404 if exception is thrown
+     * @return       200 OK if successful, 404 for a missing resource, or 500 for an unexpected failure
      */
     public static ResponseEntity<ResponseStatusDTO<Void>> responseCore(Runnable action) {
         try {
             action.run();
             return ResponseEntity.ok(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null));
         } catch (Exception e) {
-            return notFound(e);
+            return errorResponse(e);
         }
     }
 
@@ -122,7 +128,7 @@ public final class BaseResponseUtils {
             if(status==null) status=HttpStatus.CREATED;
             return ResponseEntity.status(status).body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null));
         } catch (Exception e) {
-            return notFound(e);
+            return errorResponse(e);
         }
     }
 
@@ -137,12 +143,12 @@ public final class BaseResponseUtils {
             T result = supplier.get();
             if (result == null) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of("This resource does not exist")));
+                        .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of(EMessage.RESOURCE_NOT_FOUND.getMessage())));
             }
             return ResponseEntity.status(HttpStatus.OK)
                     .body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, result));
         } catch (Exception e) {
-            return notFound(e);
+            return errorResponse(e);
         }
     }
 
@@ -151,13 +157,13 @@ public final class BaseResponseUtils {
             T result = supplier.get();
             if (result == null) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                        .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of("This resource does not exist")));
+                        .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of(EMessage.RESOURCE_NOT_FOUND.getMessage())));
             }
             if(status==null) status=HttpStatus.CREATED;
             return ResponseEntity.status(status)
                     .body(ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, result));
         } catch (Exception e) {
-            return notFound(e);
+            return errorResponse(e);
         }
     }
 
@@ -239,31 +245,50 @@ public final class BaseResponseUtils {
     }
 
     /**
-     * Allows any custom operation and wraps result in a 201 CREATED response.
+     * Legacy signature: failure status and message no longer override error classification.
+     * Use {@link #customResponse(HttpStatus, EMessage, Supplier)} for new callers.
      *
-     * @param supplier The result provider
-     * @return         201 CREATED with response or 404 on failure
+     * @deprecated failure responses are classified as 404 or 500 independently of these parameters
      */
+    @Deprecated
     public static <T> ResponseEntity<ResponseStatusDTO<T>> customResponse(HttpStatus statusSuccess, HttpStatus statusFail,
-                                                                   EMessage messageSuccess, EMessage messageFail,
-                                                                   Supplier<T> supplier) {
+                                                                    EMessage messageSuccess, EMessage messageFail,
+                                                                    Supplier<T> supplier) {
+        return customResponse(statusSuccess, messageSuccess, supplier);
+    }
+
+    /**
+     * Wraps a custom operation with the configured success status and message.
+     * Missing resources become 404; unexpected exceptions become 500.
+     */
+    public static <T> ResponseEntity<ResponseStatusDTO<T>> customResponse(HttpStatus statusSuccess,
+                                                                            EMessage messageSuccess, Supplier<T> supplier) {
         try {
             return ResponseEntity.status(statusSuccess)
                     .body(ResponseStatusDTO.of(true, messageSuccess, null, supplier.get()));
         } catch (Exception e) {
-            return httpStatusCustom(e, statusFail, messageFail);
+            return errorResponse(e);
         }
     }
 
+    /**
+     * @deprecated failure responses are classified as 404 or 500 independently of these parameters
+     */
+    @Deprecated
     public static ResponseEntity<ResponseStatusDTO<Void>> customResponse(HttpStatus statusSuccess, HttpStatus statusFail,
-                                                                   EMessage messageSuccess, EMessage messageFail,
-                                                                   Runnable runnable) {
+                                                                    EMessage messageSuccess, EMessage messageFail,
+                                                                    Runnable runnable) {
+        return customResponse(statusSuccess, messageSuccess, runnable);
+    }
+
+    public static ResponseEntity<ResponseStatusDTO<Void>> customResponse(HttpStatus statusSuccess,
+                                                                           EMessage messageSuccess, Runnable runnable) {
         try {
             runnable.run();
             return ResponseEntity.status(statusSuccess)
                     .body(ResponseStatusDTO.of(true, messageSuccess, null, null));
         } catch (Exception e) {
-            return httpStatusCustom(e, statusFail, messageFail);
+            return errorResponse(e);
         }
     }
 
@@ -275,25 +300,16 @@ public final class BaseResponseUtils {
                 .body(ResponseStatusDTO.fromBindingResult(binding, EMessage.ERROR_VALIDATION));
     }
 
-    /**
-     * Builds a 500 Internal Server Error response from exception.
-     */
-    private static <T> ResponseEntity<ResponseStatusDTO<T>> internalError(Exception e) {
+    private static <T> ResponseEntity<ResponseStatusDTO<T>> errorResponse(Exception e) {
+        if (e instanceof ResourceNotFoundException) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND,
+                            List.of(EMessage.RESOURCE_NOT_FOUND.getMessage())));
+        }
+        log.error("REST operation failed", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ResponseStatusDTO.of(false, EMessage.INTERNAL_SERVER_ERROR, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
-    }
-
-    /**
-     * Builds a 404 Not Found response from exception.
-     */
-    private static <T> ResponseEntity<ResponseStatusDTO<T>> notFound(Exception e) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
-    }
-
-    private static <T> ResponseEntity<ResponseStatusDTO<T>> httpStatusCustom(Exception e, HttpStatus status, EMessage message) {
-        return ResponseEntity.status(status)
-                .body(ResponseStatusDTO.of(false, message, List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
+                .body(ResponseStatusDTO.of(false, EMessage.INTERNAL_SERVER_ERROR,
+                        List.of(EMessage.ERROR_GENERIC.getMessage())));
     }
 
     private static <T> CompletableFuture<ResponseEntity<?>> listOk(List<T> list) {
@@ -302,8 +318,18 @@ public final class BaseResponseUtils {
     }
 
     private static ResponseEntity<?> asyncError(Throwable e) {
+        Throwable cause = e;
+        while (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        if (cause instanceof ResourceNotFoundException) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ResponseStatusDTO.of(
+                    false, EMessage.RESOURCE_NOT_FOUND,
+                    List.of(EMessage.RESOURCE_NOT_FOUND.getMessage())));
+        }
+        log.error("Asynchronous REST operation failed", cause);
         return ResponseEntity.internalServerError().body(ResponseStatusDTO.of(
                 false, EMessage.INTERNAL_SERVER_ERROR,
-                List.of(Objects.toString(e.getMessage(), EMessage.ERROR_GENERIC.getMessage()))));
+                List.of(EMessage.ERROR_GENERIC.getMessage())));
     }
 }
