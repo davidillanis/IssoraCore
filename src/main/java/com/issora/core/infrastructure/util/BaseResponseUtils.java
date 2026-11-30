@@ -191,14 +191,19 @@ public final class BaseResponseUtils {
 
     /**
      * Maps a list of {@link GenericEntity} to a list of DTOs and wraps in response.
-     * Runs on the common pool for legacy compatibility; avoid passing managed
-     * JPA entities. Prefer {@link #mappedList(List, Function)} in the service transaction.
+     * Runs asynchronously without an explicit executor and converts entire entities
+     * through intermediate maps. This can access lazy JPA relationships outside the
+     * caller's transaction. Prefer mapping explicitly inside the transactional service,
+     * then passing the DTO list to {@link #list(List)}.
      *
      * @param entities List of entities
      * @param dtoClass Target DTO class
      * @param <T>      DTO type
      * @return         200 OK with mapped DTO list or 204 No Content
+     * @deprecated Retained for compatibility. Do not pass managed JPA entities or lazy
+     *             relationships; map to DTOs inside the transaction instead.
      */
+    @Deprecated
     public static <T extends GenericResponse<?>> CompletableFuture<ResponseEntity<?>> listMapped(List<? extends GenericEntity> entities, Class<T> dtoClass) {
         return CompletableFuture.supplyAsync(() -> {
             if (entities == null || entities.isEmpty()) {

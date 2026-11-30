@@ -12,10 +12,11 @@ public class FieldParserUtils {
             throw new IllegalArgumentException("El parámetro fields no puede estar vacío");
         }
 
-        var res= Arrays.stream(fieldsParam.split(","))
+        var res = Arrays.stream(fieldsParam.split(",", -1))
                 .map(String::trim)
+                .filter(field -> !field.isBlank())
                 .toList();
-        if(res.isEmpty()){
+        if (res.isEmpty()) {
             throw new IllegalArgumentException("El parámetro fields no puede estar vacío");
         }
         return res;
@@ -27,7 +28,6 @@ public class FieldParserUtils {
                 .map(String::trim)
                 .toList();
         var res = parse(fieldsParam).stream()
-                .filter(field -> !field.isBlank())
                 .filter(field -> !ignoredFields.contains(field))
                 .toList();
         if (res.isEmpty()) {

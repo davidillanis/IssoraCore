@@ -5,6 +5,11 @@ import com.issora.core.infrastructure.dto.CoordinateDTO;
 import java.util.List;
 
 public class CityPolygon {
+    /**
+     * @deprecated Public mutable coordinates are retained for compatibility. Mutating
+     *             them does not change the official zone used by {@link GeoUtils}.
+     */
+    @Deprecated
     public static final List<CoordinateDTO> ANDAHUAYLAS_ZONE = List.of(
             new CoordinateDTO(-13.6442451, -73.4520333),
             new CoordinateDTO(-13.6488667, -73.4513072),
@@ -74,6 +79,11 @@ public class CityPolygon {
             new CoordinateDTO(-13.6442451, -73.4520333)
     );
 
+    /**
+     * @deprecated Public mutable coordinates are retained for compatibility. Mutating
+     *             them does not change the official zone used by {@link GeoUtils}.
+     */
+    @Deprecated
     public static final List<CoordinateDTO> SAN_JERONIMO_ZONE = List.of(
             new CoordinateDTO(-13.651832, -73.3753522),
             new CoordinateDTO(-13.6640288, -73.3708045),
@@ -101,4 +111,16 @@ public class CityPolygon {
             new CoordinateDTO(-13.64462, -73.37633),
             new CoordinateDTO(-13.651832, -73.3753522)
     );
+
+    // Snapshot after both public lists have been initialized; no mutable DTO escapes.
+    static final List<Vertex> ANDAHUAYLAS_VERTICES = snapshot(ANDAHUAYLAS_ZONE);
+    static final List<Vertex> SAN_JERONIMO_VERTICES = snapshot(SAN_JERONIMO_ZONE);
+
+    record Vertex(double latitude, double longitude) {}
+
+    static List<Vertex> snapshot(List<CoordinateDTO> polygon) {
+        return polygon.stream()
+                .map(point -> new Vertex(point.getLatitude(), point.getLongitude()))
+                .toList();
+    }
 }

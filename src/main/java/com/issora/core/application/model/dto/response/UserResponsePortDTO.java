@@ -20,7 +20,19 @@ public record UserResponsePortDTO(
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
-    public UserPort toPort(){
+    /**
+     * Reconstructs only the fields carried by this DTO. Applications are set to
+     * {@code null} (not transported), never to an empty list (known to be empty).
+     */
+    public UserPort toPartialUserPort() {
         return new UserPort(id, name, lastName, email, dni, phone, address, enabled, emailVerified, birthDate, createdAt, updatedAt, null);
+    }
+
+    /**
+     * @deprecated Use {@link #toPartialUserPort()} to make the incomplete reconstruction explicit.
+     */
+    @Deprecated
+    public UserPort toPort() {
+        return toPartialUserPort();
     }
 }

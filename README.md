@@ -2,7 +2,7 @@
 
 Librería Java para aplicaciones Spring Boot que reúne respuestas REST y GraphQL, paginación, validación, mapeo de objetos y utilidades comunes. Se distribuye como JAR; no inicia un servidor ni proporciona controladores o esquemas GraphQL.
 
-**Coordenadas Maven:** `com.issora.core:issora-core:0.2.8` · **Java:** 21 · **Spring Boot:** 4.1.0
+**Coordenadas Maven:** `com.issora.core:issora-core:0.3.0` · **Java:** 21 · **Spring Boot:** 4.1.0
 
 ## Instalación
 
@@ -18,7 +18,7 @@ En el `pom.xml` de la aplicación consumidora:
 <dependency>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.2.8</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
@@ -34,7 +34,23 @@ La aplicación consumidora debe aportar `spring-web` (declarado con alcance `pro
 | `spring-data-commons` | `Page`, `Pageable` y ordenación |
 | `spring-boot-starter-validation` | Validación de solicitudes |
 | `spring-web` (`provided`) | `ResponseEntity` y códigos HTTP |
-| Jackson (anotaciones y JSR-310) | JSON y tipos de fecha |
+| Jackson 2 (`jackson-annotations`, `jackson-core`, `jackson-databind` y JSR-310) | JSON y tipos de fecha |
+
+### Versiones efectivas en aplicaciones
+
+Las versiones fijadas en el POM de IssoraCore se usan para compilar la librería, pero **no imponen** versiones a las aplicaciones. Si usas el padre de Spring Boot 4.1.0, configura en el POM de tu aplicación los mínimos respaldados por esta librería:
+
+```xml
+<properties>
+    <spring-framework.version>7.0.9</spring-framework.version>
+    <jackson-2-bom.version>2.21.8</jackson-2-bom.version>
+    <logback.version>1.6.5</logback.version>
+</properties>
+```
+
+Si usas otro BOM o gestionas las dependencias de otra manera, asegura al menos `spring-core:7.0.9`, `jackson-databind:2.21.8` y `logback-classic:1.6.5` junto con versiones compatibles de sus respectivas familias. Comprueba el árbol efectivo de **tu aplicación**; estas versiones mínimas no constituyen por sí solas una evaluación de seguridad.
+
+Para verificar el JAR desde un consumidor Maven independiente, ejecuta `bash consumer-smoke/verify.sh` desde cualquier directorio (requiere Maven, Java 21 y Python 3). El script instala la librería, ejecuta la prueba del consumidor y guarda su árbol resuelto en `consumer-smoke/target/dependency-tree.json`, rechazando versiones inferiores a esos mínimos. Ejecuta también este comando en CI al cambiar dependencias o publicar una versión; al cambiar la versión del JAR, actualiza `consumer-smoke/pom.xml`.
 
 ## Estructura
 
@@ -55,6 +71,8 @@ com.issora.core
 ## Respuestas REST
 
 `ResponseStatusDTO<T>` contiene `isSuccess`, `message`, `errors` y `data`. Los mensajes de `EMessage` se serializan como texto. La fábrica `of` conserva el valor recibido en `errors`, incluso si es `null`; las respuestas REST correctas creadas por `BaseResponseUtils` usan `errors = null`.
+
+Al construir un error de validación desde `BindingResult`, `errors` incluye tanto los errores de campo (`campo: mensaje`) como los globales (`objeto: mensaje`), en el orden recibido. Si Spring no proporciona un mensaje, se conserva el texto `null` tras los dos puntos.
 
 ```java
 ResponseStatusDTO.of(true, EMessage.SUCCESSFUL, null, data);
@@ -108,16 +126,31 @@ También hay una variante `Runnable` para operaciones sin datos. Las firmas anti
 BaseResponseUtils.list(dtos);
 BaseResponseUtils.listResponse(genericResponses);
 
-// Mapeo explícito, síncrono, en el hilo llamador.
+// Mapeo explícito, síncrono, en el hilo llamador (solo si aún está en la transacción).
 BaseResponseUtils.mappedList(entities,
         entity -> new UserDTO(entity.getId(), entity.getName()));
 ```
 
-`list` acepta cualquier tipo de elemento; `listResponse` requiere elementos `GenericResponse<?>`. Ambas devuelven 200 con la lista, o 204 sin cuerpo si es vacía o `null`. No copian la lista. `mappedList` también devuelve 200/204, requiere un mapper no nulo y propaga las excepciones del mapeo al llamador. Para entidades JPA/Hibernate con relaciones lazy, realiza el mapeo dentro del servicio transaccional mientras estén disponibles las relaciones; este método no abre transacciones. Si quieres separar el servicio de HTTP, convierte allí a DTO y llama a `list(dtos)` desde el controlador.
+`list` acepta cualquier tipo de elemento; `listResponse` requiere elementos `GenericResponse<?>`. Ambas devuelven 200 con la lista, o 204 sin cuerpo si es vacía o `null`. No copian la lista. `mappedList` también devuelve 200/204, requiere un mapper no nulo y propaga las excepciones del mapeo al llamador. **Ni `mappedList` ni `list` abren transacciones**: llamar a `mappedList` desde el controlador después del cierre de la sesión JPA no hace seguras las relaciones lazy. Prefiere separar el servicio de HTTP y proyectar explícitamente mientras la transacción sigue activa:
+
+```java
+// En el servicio:
+@Transactional(readOnly = true)
+public List<UserDTO> listUsers() {
+    return userRepository.findAll().stream()
+            .map(user -> new UserDTO(user.getId(), user.getName())) // Acceder aquí a las relaciones necesarias.
+            .toList();
+}
+
+// En el controlador, una vez que el servicio ya devolvió DTOs:
+return BaseResponseUtils.list(userService.listUsers());
+```
+
+Si invocas `mappedList` **dentro** del servicio transaccional, el mapeo se ejecuta en el hilo llamador, pero el resultado incluye `ResponseEntity` y acopla el servicio a HTTP.
 
 `asyncList(() -> futuroDeLista)` recibe un `Supplier<CompletableFuture<List<T>>>` donde `T` implementa `GenericResponse<?>`. Produce 200 con elementos, 204 si la lista está vacía, 404 para `ResourceNotFoundException` y 500 ante otros fallos del proveedor o del futuro. Una lista `null` provoca un fallo que se convierte en 500. Las respuestas no incluyen mensajes de excepción; el diagnóstico se registra en el servidor. No gestiona ejecutores, tiempos de espera, cancelación ni límites de concurrencia.
 
-`listMapped(entities, dtoClass)` es la variante heredada para `GenericEntity` y `GenericResponse<?>`: convierte mediante `MapperObject` en el *common pool*. Evita usarla con entidades JPA administradas o relaciones lazy. Ni `list` ni `listResponse` programan una tarea adicional; sus continuaciones no asíncronas pueden ejecutarse inmediatamente en el hilo llamador. Evita modificar las listas concurrentemente.
+`listMapped(entities, dtoClass)` está **deprecada**, pero conserva su firma y comportamiento para consumidores existentes: convierte mediante `MapperObject` en una tarea asíncrona sin ejecutor explícito. Evita usarla con entidades JPA administradas o relaciones lazy; cambiar solo el ejecutor no recupera una sesión JPA cerrada. Ni `list` ni `listResponse` programan una tarea adicional; sus continuaciones no asíncronas pueden ejecutarse inmediatamente en el hilo llamador. Evita modificar las listas concurrentemente. La carga lazy real debe comprobarse en pruebas de integración de la aplicación consumidora.
 
 ## Respuestas GraphQL
 
@@ -147,6 +180,14 @@ PageResponseDTO.of(content, pageNumber, size, totalElements, totalPages);
 
 `PageRequestDTO` usa página 0 si la página es nula o negativa. Un tamaño nulo, menor o igual a 0, o superior a 100 se reemplaza por **10** (no se reduce a 100). `sortBy` nulo o vacío desactiva la ordenación; `direction` nula usa `ASC` (también existe `DESC`). Valida los campos de ordenación permitidos en tu aplicación.
 
+Para entradas no confiables, usa la variante optativa que valida la ordenación y el desplazamiento **antes** de consultar el repositorio:
+
+```java
+Pageable pageable = request.toPageable(Set.of("name", "createdAt"), 10_000L);
+```
+
+El límite de desplazamiento (`long`) es inclusivo y lo define la aplicación; no puede ser negativo. Se calcula como `página efectiva × tamaño efectivo`, con los mismos valores predeterminados del método original. Un `sortBy` no vacío debe coincidir **exactamente** con un campo permitido (`" name "` no equivale a `"name"`); una lista vacía de campos permite solicitudes sin ordenación. La nueva variante lanza `IllegalArgumentException` si se supera el límite o se solicita un campo no permitido y requiere un conjunto no nulo. El método `toPageable()` sin argumentos permanece sin restricciones de ordenación y desplazamiento por compatibilidad. El consumidor debe proporcionar propiedades válidas para su consulta; para recorrer volúmenes grandes puede convenir paginar por cursor en vez de incrementar el desplazamiento.
+
 `PageResponseDTO` contiene `content`, `page`, `size`, `totalElements` y `totalPages`; si `content` es `null`, lo reemplaza por una lista vacía. Pagina la consulta antes de construir la respuesta: el límite de `PageRequestDTO` no limita listas ya cargadas.
 
 ### Uso de `PageResponseDTO` y `PageRequestDTO` en controladores REST
@@ -169,7 +210,7 @@ public PageResponseDTO<UserResponseDTO> list(PageRequestDTO pageRequestDTO) {
 }
 ```
 
-`@Valid` por sí solo no impone límites a `PageRequestDTO`: `toPageable()` aplica los valores predeterminados descritos arriba. Si necesitas rechazar entradas inválidas en lugar de sustituirlas, añade validación en la aplicación consumidora.
+`@Valid` por sí solo no impone límites a `PageRequestDTO`: `toPageable()` aplica los valores predeterminados descritos arriba. La variante con campos admitidos y desplazamiento máximo debe invocarse explícitamente; si necesitas rechazar página o tamaño inválidos en vez de sustituirlos, añade validación en la aplicación consumidora.
 
 ## Mapeo de objetos
 
@@ -180,7 +221,9 @@ String json = MapperObject.toJson(entity);
 MyEntity restored = MapperObject.fromJson(json, MyEntity.class);
 ```
 
-`MapperObject` utiliza un `ObjectMapper` compartido, con soporte de fechas Java, acceso a campos privados e ignorando propiedades desconocidas al deserializar. `toMap` requiere un origen no nulo; `toEntity` requiere mapa y clase no nulos. `getInstance()` expone el mapper compartido: si lo configuras de nuevo, afectas a todos sus usos. No garantiza una conversión segura de proxies, relaciones cíclicas o grafos JPA/Hibernate arbitrarios; elige explícitamente los datos públicos que quieras exponer.
+`MapperObject` utiliza internamente un `ObjectMapper` compartido, con soporte de fechas Java, acceso a campos privados e ignorando propiedades desconocidas al deserializar. `toMap` requiere un origen no nulo; `toEntity` requiere mapa y clase no nulos. `getInstance()` devuelve una **copia independiente**: configurar esa copia ya no cambia las conversiones estáticas ni otras copias. Este cambio de comportamiento puede afectar a consumidores que antes configuraban el mapper global mediante ese método.
+
+Las exclusiones de `toMap` eliminan únicamente claves del primer nivel **después de convertir todo el objeto**; repetir el nombre de una exclusión no produce un error, pero un nombre `null` sí. No evitan procesar campos sensibles, no excluyen datos anidados y no afectan a `toJson`. No son un control de privacidad. Define un DTO de salida específico por aplicación y construye sus campos de forma explícita (por ejemplo, para una vista pública genérica de usuario, solo `id` y `enabled`). `UserResponsePortDTO` incluye DNI, teléfono, domicilio, fecha de nacimiento y correo: no es automáticamente una respuesta pública segura. `UserPort.toString()` solo incluye `id` y `enabled`; no uses la serialización directa del modelo para decidir qué datos registrar o publicar. El mapper tampoco garantiza conversiones seguras de proxies, relaciones cíclicas ni grafos JPA/Hibernate arbitrarios.
 
 ## Interfaces y validación
 
@@ -220,9 +263,11 @@ ZonedDateTime zoned = ConfigUtils.nowZoned();
 Clock clock = ConfigUtils.getPeruClock();
 ```
 
-`FieldParserUtils.parse` separa por comas y recorta espacios; la variante con exclusiones elimina campos vacíos y los nombres indicados (coincidencia exacta). Lanza `IllegalArgumentException` si la entrada es nula o vacía, o si no queda ningún campo permitido tras las exclusiones. La variante sin exclusiones no filtra elementos vacíos individuales; valida los nombres permitidos antes de usarlos en consultas.
+`FieldParserUtils.parse` separa por comas, recorta espacios y elimina elementos vacíos, incluso los finales (`"name,,email,"` produce `["name", "email"]`). Conserva los nombres repetidos. La variante con exclusiones además elimina los nombres indicados (coincidencia exacta después de recortar). Lanza `IllegalArgumentException` si la entrada es nula o no queda ningún campo permitido. Valida los nombres permitidos antes de usarlos en consultas.
 
-`CoordinateDTO` acepta pares de latitud/longitud como `double` o `BigDecimal`. `GeoUtils.isPointInside` comprueba un punto respecto a un polígono proporcionado; `CityPolygon` incluye `ANDAHUAYLAS_ZONE` y `SAN_JERONIMO_ZONE` para las dos funciones específicas. `haversineKm` calcula distancia aproximada en kilómetros; `distanceScore` devuelve un valor entre 0 y 1, o 0,5 cuando el máximo es menor o igual a cero. `ConfigUtils` usa la zona horaria de Perú.
+`CoordinateDTO` acepta pares de latitud/longitud como `double` o `BigDecimal` y sigue siendo mutable. `GeoUtils.isPointInside` comprueba un punto respecto al polígono proporcionado: incluye aristas y vértices exactos, sin margen de tolerancia para puntos cercanos. Las listas públicas `CityPolygon.ANDAHUAYLAS_ZONE` y `SAN_JERONIMO_ZONE` están deprecadas: sus vértices todavía pueden modificarse, pero las funciones `isPointInsideAndahuaylas` e `isPointInsideSanJeronimo` usan copias internas inmutables y **no cambian** cuando alguien modifica esas listas. Pasar las listas públicas directamente a `isPointInside` sigue usando sus valores actuales. Las dos zonas pueden solaparse: ambas funciones pueden devolver `true`; la aplicación decide si necesita una sola jurisdicción.
+
+`haversineKm` calcula distancia aproximada en kilómetros. `distanceScore` devuelve un valor entre 0 y 1 para entradas finitas, o 0,5 si el máximo finito es menor o igual a cero; rechaza `NaN` e infinitos con `IllegalArgumentException`. Estos cambios de comportamiento en bordes, listas modificadas y valores no finitos deben revisarse en los consumidores. `ConfigUtils` usa la zona horaria de Perú.
 
 ## Modelos de integración
 
@@ -237,11 +282,29 @@ Entre los contratos de billetera se incluyen:
 | `WalletResponsePortDTO` | `id`, saldos (`balance`, `availableBalance`, `blockedBalance`), `currency`, `version`, `status` y fechas de creación/actualización |
 | `WalletTransactionResponsePortDTO` | `id`, `amount`, saldos anterior/posterior, `idempotencyKey`, `description`, `externalReference`, `paymentMethod`, `type`, `status` y fecha de creación |
 
+### Validación de solicitudes compartidas
+
+Al validar estos DTO con Jakarta Validation (`@Valid` en el consumidor), se aplican las siguientes reglas:
+
+| DTO | Reglas |
+| --- | --- |
+| `TransferRequestPortDTO` | Ambos usuarios obligatorios y distintos; importe obligatorio y positivo. |
+| `WalletAdjustmentRequestPortDTO` | Usuario obligatorio; importe distinto de cero (se admiten positivos y negativos); clave de idempotencia no vacía ni formada solo por espacios. |
+| `NotificationAnyRequestPortDTO` | Lista de tokens no vacía, sin tokens nulos o en blanco; título y cuerpo no blancos. |
+| `UserCreateRequestPortDTO` | Nombre no blanco; correo obligatorio y con formato de correo. |
+| `DeviceRequestPortDTO` | Identificador no blanco y sistema operativo obligatorio; modelo y token FCM opcionales para todos los sistemas. |
+
+Las descripciones, los demás datos de usuario y los campos indicados como opcionales no se validan aquí. Añadir estas restricciones cambia el resultado de `@Valid` frente a versiones anteriores: revisa los clientes que enviaban campos vacíos o importes cero. La clave de idempotencia se exige, pero su unicidad y el procesamiento de las operaciones siguen siendo responsabilidad de la aplicación.
+
+### Proyección parcial de usuarios
+
+`UserPort.toUserResponseProjection()` genera un `UserResponsePortDTO` **sin** `applications` ni roles. `UserResponsePortDTO.toPartialUserPort()` reconstruye solo los campos transportados y deja `applications` en `null` (dato no disponible), incluso si el usuario original tenía una lista vacía. No uses esa conversión para reconstruir un usuario completo o tomar decisiones de autorización. Los métodos anteriores `toUserResponsePort()` y `toPort()` siguen disponibles como delegados deprecados para facilitar la migración. El DTO conserva datos personales: cada aplicación debe decidir qué campos puede publicar; los roles nunca se incluyen por defecto.
+
 Son contratos de datos compartidos; esta librería no implementa servicios de usuarios o billeteras, persistencia, transferencias, control de idempotencia, envío de notificaciones ni clientes de otros microservicios. Consulta las clases en `src/main/java/com/issora/core/application/model/` para sus campos y tipos exactos.
 
 ## Compatibilidad y seguridad
 
-Los códigos HTTP anteriores describen el comportamiento existente para mantener la compatibilidad: las consultas y acciones sin validación pueden responder 404 ante **cualquier** excepción, y las variantes con validación responden 201 por defecto. Las excepciones pueden incluir su mensaje en la respuesta REST o GraphQL; si es `null`, se utiliza `EMessage.ERROR_GENERIC`. No expongas información sensible en esos mensajes y define una política de errores propia si tu aplicación necesita respuestas públicas seguras. IssoraCore no impone base de datos, driver SQL, pool de conexiones, transacciones ni configuración de despliegue.
+En REST, `ResourceNotFoundException` (y el resultado nulo de las consultas) produce 404; una excepción inesperada produce 500 con un mensaje público estable, sin incluir su diagnóstico en `errors`. Las variantes con validación responden 201 por defecto si la operación tiene éxito. En GraphQL los errores se expresan en el DTO, no como códigos HTTP; los fallos inesperados usan un mensaje público estable. Define una política de errores propia si tu aplicación necesita reglas adicionales. IssoraCore no impone base de datos, driver SQL, pool de conexiones, transacciones ni configuración de despliegue.
 
 ## Desarrollo
 

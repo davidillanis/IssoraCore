@@ -149,22 +149,23 @@ public class UserPort {
     public String toString() {
         return "UserPort{" +
                 "id=" + id +
-                ", name='" + name + '\'' +
-                ", lastName='" + lastName + '\'' +
-                ", email='" + email + '\'' +
-                ", dni='" + dni + '\'' +
-                ", phone='" + phone + '\'' +
-                ", address='" + address + '\'' +
                 ", enabled=" + enabled +
-                ", emailVerified=" + emailVerified +
-                ", birthDate=" + birthDate +
-                ", createdAt=" + createdAt +
-                ", updatedAt=" + updatedAt +
-                ", applications=" + applications +
                 '}';
     }
 
-    public UserResponsePortDTO toUserResponsePort(){
+    /**
+     * Projects this user without applications or roles. The result cannot reconstruct
+     * a complete {@code UserPort}; it still contains personal data.
+     */
+    public UserResponsePortDTO toUserResponseProjection() {
         return new UserResponsePortDTO(id, name, lastName, dni, phone, birthDate, address, email, enabled, emailVerified, createdAt, updatedAt);
+    }
+
+    /**
+     * @deprecated Use {@link #toUserResponseProjection()} to make the partial projection explicit.
+     */
+    @Deprecated
+    public UserResponsePortDTO toUserResponsePort() {
+        return toUserResponseProjection();
     }
 }

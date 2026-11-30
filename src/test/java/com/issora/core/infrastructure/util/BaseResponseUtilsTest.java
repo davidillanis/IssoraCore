@@ -1,7 +1,9 @@
 package com.issora.core.infrastructure.util;
 
 import com.issora.core.domain.exception.ResourceNotFoundException;
+import com.issora.core.infrastructure.dto.response.GenericResponse;
 import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
+import com.issora.core.infrastructure.entity.GenericEntity;
 import com.issora.core.infrastructure.mapper.MapperObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -10,12 +12,17 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BaseResponseUtilsTest {
+    private record SimpleEntity(String name) implements GenericEntity {}
+
+    private record SimpleResponse(String name) implements GenericResponse<SimpleEntity> {}
+
     @Test
     void successContractsRemainStableAndUnexpectedFailuresAreServerErrors() {
         var success = BaseResponseUtils.responseCore((Supplier<Object>) () -> "payload");
@@ -113,6 +120,21 @@ class BaseResponseUtilsTest {
                 (Supplier<Object>) () -> { throw new IllegalStateException("action should not run"); });
         assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
         assertEquals(EMessage.ERROR_VALIDATION, result.getBody().message());
+        assertEquals(List.of("request: Invalid request"), result.getBody().errors());
+    }
+
+    @Test
+    void mixedBindingErrorsReturnBadRequestWithoutRunningAction() {
+        var binding = new BeanPropertyBindingResult(new Object(), "request");
+        binding.addError(new FieldError("request", "name", "Name is required"));
+        binding.reject("invalid", "Request is inconsistent");
+
+        var result = BaseResponseUtils.responseCore(binding,
+                (Supplier<Object>) () -> { throw new IllegalStateException("action should not run"); });
+
+        assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
+        assertEquals(List.of("name: Name is required", "request: Request is inconsistent"),
+                result.getBody().errors());
     }
 
     @Test
@@ -175,10 +197,25 @@ class BaseResponseUtilsTest {
         assertEquals(List.of("dto-1", "dto-2"), result.getBody());
         assertEquals(HttpStatus.NO_CONTENT,
                 BaseResponseUtils.mappedList(List.of(), value -> value).getStatusCode());
+        assertEquals(HttpStatus.NO_CONTENT,
+                BaseResponseUtils.mappedList(null, value -> value).getStatusCode());
         assertThrows(IllegalStateException.class,
                 () -> BaseResponseUtils.mappedList(List.of(1), value -> {
                     throw new IllegalStateException("mapping failure");
                 }));
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test
+    void legacyMappingRetainsItsFutureAndHttpContract() {
+        var result = BaseResponseUtils.listMapped(
+                List.of(new SimpleEntity("first"), new SimpleEntity("second")), SimpleResponse.class).join();
+        assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertEquals(List.of(new SimpleResponse("first"), new SimpleResponse("second")), result.getBody());
+        assertEquals(HttpStatus.NO_CONTENT,
+                BaseResponseUtils.listMapped(List.<SimpleEntity>of(), SimpleResponse.class).join().getStatusCode());
+        assertEquals(HttpStatus.NO_CONTENT,
+                BaseResponseUtils.listMapped(null, SimpleResponse.class).join().getStatusCode());
     }
 
     private static void assertAsyncFailure(ResponseEntity<?> response, HttpStatus status, EMessage message) {

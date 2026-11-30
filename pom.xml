@@ -10,7 +10,7 @@
     </parent>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.2.9</version>
+    <version>0.3.0</version>
     <packaging>jar</packaging>
     <name>IssoraCore</name>
     <description>IssoraCore</description>
@@ -41,10 +41,15 @@
             <artifactId>jackson-annotations</artifactId>
         </dependency>
 
-        <!--<dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+        </dependency>
+
+        <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-        </dependency>-->
+        </dependency>
 
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>

@@ -11,7 +11,6 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 public final class MapperObject {
 
@@ -27,15 +26,22 @@ public final class MapperObject {
 
     private MapperObject() {}
 
+    /**
+     * Returns an independently configurable copy of the mapper. Changes to the returned
+     * instance do not affect the static conversion methods or later copies.
+     */
     public static ObjectMapper getInstance() {
-        return objectMapper;
+        return objectMapper.copy();
     }
 
     /**
      * Converts an object into a {@code Map<String, Object>}.
      *
      * @param source         The object to convert. Must not be {@code null}.
-     * @param excludeFields  Optional list of field names to exclude from the map.
+     * @param excludeFields  Optional top-level keys removed after converting the entire object.
+     *                       Repeated names are ignored.
+     *                       This does not filter nested values or prevent sensitive data from
+     *                       being traversed. Use an explicit output DTO for public data.
      * @return               A {@code Map<String, Object>} representation of the object.
      * @throws NullPointerException if {@code source} is {@code null}.
      */
@@ -45,8 +51,9 @@ public final class MapperObject {
         Map<String, Object> resultMap = objectMapper.convertValue(source, new TypeReference<Map<String, Object>>() {});
 
         if (excludeFields != null && excludeFields.length > 0) {
-            Set<String> excludeSet = Set.of(excludeFields);
-            excludeSet.forEach(resultMap::remove);
+            for (String field : excludeFields) {
+                resultMap.remove(Objects.requireNonNull(field, "Excluded field cannot be null"));
+            }
         }
 
         return resultMap;
