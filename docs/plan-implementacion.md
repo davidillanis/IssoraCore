@@ -26,7 +26,7 @@ El [plan de verificación y validación](plan-verificacion-validacion.md) define
 
 - [x] **0.** Guardar la referencia revisada, el resultado de las pruebas y la matriz del contrato. [Línea base de la Fase 0](fase-0-linea-base.md)
 - [x] **1.** Implementar la consulta individual y verificarla mediante pruebas de la librería.
-- [ ] **2.** Consumir el JAR local desde otro proyecto Maven y verificar su respuesta HTTP.
+- [x] **2.** Consumir el JAR local desde otro proyecto Maven y verificar su respuesta HTTP.
 - [ ] **3.** Publicar el artefacto y descargarlo desde un repositorio Maven local vacío.
 - [ ] **4.** Migrar un controlador piloto y registrar la comparación.
 - [ ] **5.** Entregar las operaciones de validación y listado conforme a sus propios contratos.
@@ -122,6 +122,8 @@ bash consumer-smoke/verify.sh
 **Evidencia.** Conservar el resultado de las pruebas de Maven y el árbol de dependencias generado por `consumer-smoke/verify.sh`. El test HTTP debe importar la API desde la dependencia de Maven del consumidor.
 
 **Cierre.** El JAR se consume desde un proyecto Maven independiente, pasan las pruebas HTTP y el chequeo de dependencias, y existe un ejemplo reproducible sin necesitar acceso a un proyecto concreto del workspace.
+
+La compilación limpia del Core pasó con **86 pruebas**. El script del consumidor instaló `com.issora.core:issora-core:0.3.1` en un repositorio Maven local aislado y pasó con **17 pruebas**. Spring MVC verificó 10 respuestas de `RestResponses.get` y reprodujo los seis estados y cuerpos JSON de `responseCore` registrados en la Fase 0. Los reportes de Surefire y el árbol resuelto se generan en `consumer-smoke/target/`. [Controlador de ejemplo](../consumer-smoke/src/test/java/com/issora/core/test/LookupExampleController.java) · [Pruebas HTTP](../consumer-smoke/src/test/java/com/issora/core/test/RestContractSmokeTest.java)
 
 ## Fase 3 · Publicar la primera entrega
 

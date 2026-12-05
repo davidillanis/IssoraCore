@@ -8,6 +8,7 @@ from pathlib import Path
 MINIMUMS = {
     ("org.springframework", "spring-core"): (7, 0, 9),
     ("com.fasterxml.jackson.core", "jackson-databind"): (2, 21, 8),
+    ("tools.jackson.core", "jackson-databind"): (3, 1, 8),
     ("ch.qos.logback", "logback-classic"): (1, 6, 5),
 }
 

@@ -95,7 +95,7 @@ Las versiones fijadas en el POM de IssoraCore se usan para compilar la librería
 
 Si usas otro BOM o gestionas las dependencias de otra manera, asegura al menos `spring-core:7.0.9`, `jackson-databind:2.21.8` y `logback-classic:1.6.5` junto con versiones compatibles de sus respectivas familias. Comprueba el árbol efectivo de **tu aplicación**; estas versiones mínimas no constituyen por sí solas una evaluación de seguridad.
 
-Para verificar el JAR desde un consumidor Maven independiente, ejecuta `bash consumer-smoke/verify.sh` desde cualquier directorio (requiere Maven, Java 21 y Python 3). El script instala la librería, ejecuta la prueba del consumidor y guarda su árbol resuelto en `consumer-smoke/target/dependency-tree.json`, rechazando versiones inferiores a esos mínimos. Ejecuta también este comando en CI al cambiar dependencias o publicar una versión; al cambiar la versión del JAR, actualiza `consumer-smoke/pom.xml`.
+Para verificar el JAR desde un consumidor Maven independiente, ejecuta `bash consumer-smoke/verify.sh` desde cualquier directorio (requiere Maven, Java 21 y Python 3). El script instala la librería, ejecuta las pruebas de mapeo y las pruebas HTTP con Spring MVC, y guarda el árbol resuelto en `consumer-smoke/target/dependency-tree.json`. Comprueba los mínimos indicados arriba y Jackson 3.1.8 en el consumidor de ejemplo. Ejecuta también este comando en CI al cambiar dependencias o publicar una versión. Al cambiar la versión del JAR, actualiza `consumer-smoke/pom.xml`.
 
 ## Estructura
 
