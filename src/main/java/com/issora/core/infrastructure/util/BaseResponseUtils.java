@@ -1,5 +1,6 @@
 package com.issora.core.infrastructure.util;
 
+import com.issora.core.domain.exception.ConflictException;
 import com.issora.core.domain.exception.ResourceNotFoundException;
 import com.issora.core.infrastructure.dto.response.GenericResponse;
 import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
@@ -305,16 +306,22 @@ public final class BaseResponseUtils {
                 .body(ResponseStatusDTO.fromBindingResult(binding, EMessage.ERROR_VALIDATION));
     }
 
-    private static <T> ResponseEntity<ResponseStatusDTO<T>> errorResponse(Exception e) {
-        if (e instanceof ResourceNotFoundException) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(ResponseStatusDTO.of(false, EMessage.RESOURCE_NOT_FOUND,
-                            List.of(EMessage.RESOURCE_NOT_FOUND.getMessage())));
+    private static <T> ResponseEntity<ResponseStatusDTO<T>> errorResponse(Throwable cause) {
+        if (cause instanceof ResourceNotFoundException notFound) {
+            return failure(HttpStatus.NOT_FOUND, EMessage.RESOURCE_NOT_FOUND, notFound.getPublicMessage());
         }
-        log.error("REST operation failed", e);
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ResponseStatusDTO.of(false, EMessage.INTERNAL_SERVER_ERROR,
-                        List.of(EMessage.ERROR_GENERIC.getMessage())));
+        if (cause instanceof ConflictException conflict) {
+            return failure(HttpStatus.CONFLICT, EMessage.CONFLICT, conflict.getMessage());
+        }
+        log.error("REST operation failed", cause);
+        return failure(HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR,
+                EMessage.ERROR_GENERIC.getMessage());
+    }
+
+    private static <T> ResponseEntity<ResponseStatusDTO<T>> failure(
+            HttpStatus status, EMessage message, String publicMessage) {
+        String detail = publicMessage == null || publicMessage.isBlank() ? message.getMessage() : publicMessage;
+        return ResponseEntity.status(status).body(ResponseStatusDTO.of(false, message, List.of(detail)));
     }
 
     private static <T> CompletableFuture<ResponseEntity<?>> listOk(List<T> list) {
@@ -327,14 +334,6 @@ public final class BaseResponseUtils {
         while (cause instanceof CompletionException && cause.getCause() != null) {
             cause = cause.getCause();
         }
-        if (cause instanceof ResourceNotFoundException) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ResponseStatusDTO.of(
-                    false, EMessage.RESOURCE_NOT_FOUND,
-                    List.of(EMessage.RESOURCE_NOT_FOUND.getMessage())));
-        }
-        log.error("Asynchronous REST operation failed", cause);
-        return ResponseEntity.internalServerError().body(ResponseStatusDTO.of(
-                false, EMessage.INTERNAL_SERVER_ERROR,
-                List.of(EMessage.ERROR_GENERIC.getMessage())));
+        return errorResponse(cause);
     }
 }

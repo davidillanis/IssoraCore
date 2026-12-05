@@ -2,7 +2,52 @@
 
 Librería Java para aplicaciones Spring Boot que reúne respuestas REST y GraphQL, paginación, validación, mapeo de objetos y utilidades comunes. Se distribuye como JAR; no inicia un servidor ni proporciona controladores o esquemas GraphQL.
 
-**Coordenadas Maven:** `com.issora.core:issora-core:0.3.0` · **Java:** 21 · **Spring Boot:** 4.1.0
+**Coordenadas Maven:** `com.issora.core:issora-core:0.3.1` · **Java:** 21 · **Spring Boot (padre del proyecto):** 4.1.0
+
+## Inicio rápido
+
+1. Necesitas Java 21 y Maven (o el wrapper `./mvnw`). Instala el JAR localmente con `./mvnw clean install` o configúralo desde GitHub Packages como se indica más abajo.
+2. Añade `com.issora.core:issora-core:0.3.1` al `pom.xml` de tu aplicación y una dependencia web de Spring MVC: `spring-web` tiene alcance `provided` en IssoraCore y debe aportarlo el consumidor.
+3. Utiliza sus clases en tu propia aplicación. Por ejemplo, en un controlador Spring MVC:
+
+```java
+import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
+import com.issora.core.infrastructure.util.BaseResponseUtils;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+class HelloController {
+    @GetMapping("/hello/{name}")
+    ResponseEntity<ResponseStatusDTO<String>> hello(@PathVariable String name) {
+        return BaseResponseUtils.responseCore(() -> "Hola, " + name);
+    }
+}
+```
+
+`GET /hello/Ana` devuelve 200. Si serializas su `ResponseStatusDTO` con `MapperObject.toJson` (Jackson 2), el resultado es:
+
+```json
+{"isSuccess":true,"message":"Successful operation","errors":null,"data":"Hola, Ana"}
+```
+
+IssoraCore **no arranca una aplicación** ni registra este controlador: el ejemplo pertenece al proyecto consumidor. El JSON servido por Spring MVC depende del serializador configurado por esa aplicación; comprueba en ella el formato de `EMessage` (en particular si usa Jackson 3).
+
+### Contenido
+
+- [Instalación y dependencias](#instalación)
+- [Estructura](#estructura)
+- [Respuestas REST y listas](#respuestas-rest)
+- [Respuestas GraphQL](#respuestas-graphql)
+- [Paginación](#paginación)
+- [Mapeo de objetos](#mapeo-de-objetos)
+- [Interfaces y validación](#interfaces-y-validación)
+- [Utilidades de campos, geografía y tiempo](#utilidades-de-campos-geografía-y-tiempo)
+- [Modelos de integración](#modelos-de-integración)
+- [Compatibilidad y seguridad](#compatibilidad-y-seguridad)
+- [Desarrollo](#desarrollo)
 
 ## Instalación
 
@@ -18,13 +63,13 @@ En el `pom.xml` de la aplicación consumidora:
 <dependency>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.1</version>
 </dependency>
 ```
 
-Si consumes la librería desde GitHub Packages, configura el repositorio y las credenciales de Maven según la [guía de publicación e instalación](deploy.md). Los ejemplos de versión de esa guía son antiguos: utiliza la versión indicada en este README o la versión publicada que necesites. Para compilaciones de aplicaciones consumidoras en Docker/Koyeb, consulta la [guía de despliegue](deploy-proyect-koyeb.md).
+Si consumes la librería desde GitHub Packages, configura el repositorio y las credenciales de Maven según la [guía de publicación e instalación](deploy.md). Los ejemplos de versión de esa guía son antiguos: utiliza `0.3.1` o la versión que hayas publicado. Para compilaciones de aplicaciones consumidoras en Docker/Koyeb, consulta la [guía de despliegue](deploy-proyect-koyeb.md).
 
-La aplicación consumidora debe aportar `spring-web` (declarado con alcance `provided` en esta librería), por ejemplo mediante su dependencia web habitual. Los módulos de GraphQL incluidos son DTO y utilidades: no instalan un servidor GraphQL.
+La aplicación consumidora debe aportar `spring-web` (declarado con alcance `provided` en esta librería), por ejemplo mediante su dependencia web habitual. Los módulos de GraphQL incluidos son DTO y utilidades: no instalan un servidor GraphQL. `MapperObject` usa Jackson **2** directamente (`com.fasterxml.jackson.*`); no comparte automáticamente la configuración de Jackson de la aplicación.
 
 ### Dependencias principales
 
@@ -58,8 +103,8 @@ Para verificar el JAR desde un consumidor Maven independiente, ejecuta `bash con
 com.issora.core
 ├── application
 │   ├── model                 # UserPort, ApplicationPort, DTO de usuarios/notificaciones/billeteras y EOsType
-│   └── validation            # OnCreate, OnUpdate
-├── domain/exception          # ResourceNotFoundException
+│   └── validation            # OnCreate, OnUpdate, NonZero y DifferentTransferUsers
+├── domain/exception          # ResourceNotFoundException, ConflictException
 └── infrastructure
     ├── dto                   # CoordinateDTO, GenericRequest, GenericResponse, ResponseStatusDTO
     ├── entity                # GenericEntity
@@ -89,7 +134,7 @@ return BaseResponseUtils.responseCore(bindingResult, () -> service.create(dto));
 return BaseResponseUtils.responseCore(() -> service.findById(id));
 
 // Acción sin datos de retorno: 200 si se completa.
-return BaseResponseUtils.responseCore(() -> { service.delete(id); });
+return BaseResponseUtils.responseCore((Runnable) () -> service.delete(id));
 
 // Estado de éxito personalizado (con o sin BindingResult).
 return BaseResponseUtils.responseCore(bindingResult, HttpStatus.OK,
@@ -98,16 +143,28 @@ return BaseResponseUtils.responseCore(HttpStatus.CREATED,
         () -> service.create(dto));
 ```
 
-| Variante de `responseCore` | Éxito | Error de validación | Recurso ausente | Excepción inesperada |
-| --- | --- | --- | --- | --- |
-| `(binding, action)` | 201 | 400 | 404 ante `ResourceNotFoundException` | 500 |
-| `(binding, status, action)` | `status` o 201 si es `null` | 400 | 404 ante `ResourceNotFoundException` | 500 |
-| `(supplier)` | 200 | — | 404 ante `null` o `ResourceNotFoundException` | 500 |
-| `(runnable)` | 200 | — | 404 ante `ResourceNotFoundException` | 500 |
-| `(status, supplier)` | `status` o 201 si es `null` | — | 404 ante `null` o `ResourceNotFoundException` | 500 |
-| `(status, runnable)` | `status` o 201 si es `null` | — | 404 ante `ResourceNotFoundException` | 500 |
+| Variante de `responseCore` | Éxito | Error de validación | Recurso ausente | Conflicto | Excepción inesperada |
+| --- | --- | --- | --- | --- | --- |
+| `(binding, action)` | 201 | 400 | 404 ante `ResourceNotFoundException` | 409 | 500 |
+| `(binding, status, action)` | `status` o 201 si es `null` | 400 | 404 ante `ResourceNotFoundException` | 409 | 500 |
+| `(supplier)` | 200 | — | 404 ante `null` o `ResourceNotFoundException` | 409 | 500 |
+| `(runnable)` | 200 | — | 404 ante `ResourceNotFoundException` | 409 | 500 |
+| `(status, supplier)` | `status` o 201 si es `null` | — | 404 ante `null` o `ResourceNotFoundException` | 409 | 500 |
+| `(status, runnable)` | `status` o 201 si es `null` | — | 404 ante `ResourceNotFoundException` | 409 | 500 |
 
-Las variantes con `BindingResult` aceptan un resultado `null` del `Supplier` como éxito. Solo los errores de `BindingResult` se clasifican como entrada inválida (400); no se convierte automáticamente cualquier excepción de argumento en 400. El cuerpo de un 404 usa el error público `"Resource not found"` y el de un 500, `"An error has occurred"`: ninguno publica el mensaje de la excepción. Los fallos inesperados se registran en el servidor con su traza.
+En la columna de conflicto, 409 significa que la acción lanza `ConflictException`; no se detecta automáticamente un conflicto por el estado del resultado. Las variantes con `BindingResult` aceptan un resultado `null` del `Supplier` como éxito. Solo los errores de `BindingResult` se clasifican como entrada inválida (400); no se convierte automáticamente cualquier excepción de argumento en 400.
+
+En REST, `ResourceNotFoundException` devuelve 404 y el texto público predeterminado `"Resource not found"` en `errors`. Si se necesita una explicación apta para clientes, usa `ResourceNotFoundException.withPublicMessage("...")`: ese texto **sí** se expone en `errors` (no se expone el mensaje interno de los demás constructores). `ConflictException("...")` devuelve 409, `message = "Conflict"` y expone el mensaje suministrado en `errors`; si es nulo o blanco, usa `"Conflict"`. **No incluyas datos sensibles** en estos mensajes públicos. Un fallo inesperado devuelve 500 y `"An error has occurred"` en `errors`, sin publicar el diagnóstico de la excepción; la traza se registra en el servidor. Por ejemplo:
+
+```java
+// Alternativas para lanzar desde la lógica de tu aplicación:
+if (missingReceipt) {
+    throw ResourceNotFoundException.withPublicMessage("No existe el comprobante solicitado");
+}
+if (alreadyProcessed) {
+    throw new ConflictException("Esta operación ya se procesó");
+}
+```
 
 Para personalizar el estado y mensaje de **éxito**, usa `customResponse`:
 
@@ -117,7 +174,7 @@ return BaseResponseUtils.customResponse(
         () -> service.update(dto));
 ```
 
-También hay una variante `Runnable` para operaciones sin datos. Las firmas antiguas con `statusFail` y `messageFail` siguen disponibles, pero están obsoletas: esos parámetros ya no alteran la clasificación de errores. `customResponse` devuelve 404 para `ResourceNotFoundException` y 500 para fallos inesperados; no valida automáticamente ni considera error un resultado `null`. Esta clasificación y la eliminación de mensajes de excepción en `errors` cambian el contrato anterior de respuestas.
+También hay una variante `Runnable` para operaciones sin datos. Las firmas antiguas con `statusFail` y `messageFail` siguen disponibles, pero están obsoletas: esos parámetros ya no alteran la clasificación de errores. `customResponse` devuelve 404 para `ResourceNotFoundException`, 409 para `ConflictException` y 500 para fallos inesperados; no valida automáticamente ni considera error un resultado `null`. Esta clasificación cambia el contrato anterior de respuestas: los errores inesperados ya no incluyen el mensaje de la excepción en `errors`; los mensajes explícitamente públicos de 404 y 409 sí se incluyen.
 
 ### Listas y mapeo de DTO
 
@@ -148,7 +205,7 @@ return BaseResponseUtils.list(userService.listUsers());
 
 Si invocas `mappedList` **dentro** del servicio transaccional, el mapeo se ejecuta en el hilo llamador, pero el resultado incluye `ResponseEntity` y acopla el servicio a HTTP.
 
-`asyncList(() -> futuroDeLista)` recibe un `Supplier<CompletableFuture<List<T>>>` donde `T` implementa `GenericResponse<?>`. Produce 200 con elementos, 204 si la lista está vacía, 404 para `ResourceNotFoundException` y 500 ante otros fallos del proveedor o del futuro. Una lista `null` provoca un fallo que se convierte en 500. Las respuestas no incluyen mensajes de excepción; el diagnóstico se registra en el servidor. No gestiona ejecutores, tiempos de espera, cancelación ni límites de concurrencia.
+`asyncList(() -> futuroDeLista)` recibe un `Supplier<CompletableFuture<List<T>>>` donde `T` implementa `GenericResponse<?>`. Produce 200 con elementos, 204 si la lista está vacía, 404 para `ResourceNotFoundException`, 409 para `ConflictException` y 500 ante otros fallos del proveedor o del futuro. Una lista `null` provoca un fallo que se convierte en 500. Se aplican las mismas reglas de mensajes públicos que en `responseCore`; el diagnóstico de fallos inesperados se registra en el servidor. No gestiona ejecutores, tiempos de espera, cancelación ni límites de concurrencia.
 
 `listMapped(entities, dtoClass)` está **deprecada**, pero conserva su firma y comportamiento para consumidores existentes: convierte mediante `MapperObject` en una tarea asíncrona sin ejecutor explícito. Evita usarla con entidades JPA administradas o relaciones lazy; cambiar solo el ejecutor no recupera una sesión JPA cerrada. Ni `list` ni `listResponse` programan una tarea adicional; sus continuaciones no asíncronas pueden ejecutarse inmediatamente en el hilo llamador. Evita modificar las listas concurrentemente. La carga lazy real debe comprobarse en pruebas de integración de la aplicación consumidora.
 
@@ -192,6 +249,8 @@ El límite de desplazamiento (`long`) es inclusivo y lo define la aplicación; n
 
 ### Uso de `PageResponseDTO` y `PageRequestDTO` en controladores REST
 
+Ejemplo ilustrativo: `UserResponseDTO`, `userService` y `userRepository` son tipos de la aplicación consumidora, no clases provistas por IssoraCore. Proyecta únicamente los campos que quieras exponer.
+
 ```java
 // Controlador REST con paginación.
 @GetMapping("/list")
@@ -206,7 +265,8 @@ public ResponseEntity<ResponseStatusDTO<PageResponseDTO<UserResponseDTO>>> list(
 public PageResponseDTO<UserResponseDTO> list(PageRequestDTO pageRequestDTO) {
     var pageable = pageRequestDTO.toPageable();
     var users = userRepository.findAll(pageable);
-    return PageResponseDTO.of(users.map(UserResponseDTO::toDTO));
+    return PageResponseDTO.of(users.map(user ->
+            new UserResponseDTO(user.getId(), user.getName()))); // DTO público propio de la aplicación.
 }
 ```
 
@@ -304,7 +364,7 @@ Son contratos de datos compartidos; esta librería no implementa servicios de us
 
 ## Compatibilidad y seguridad
 
-En REST, `ResourceNotFoundException` (y el resultado nulo de las consultas) produce 404; una excepción inesperada produce 500 con un mensaje público estable, sin incluir su diagnóstico en `errors`. Las variantes con validación responden 201 por defecto si la operación tiene éxito. En GraphQL los errores se expresan en el DTO, no como códigos HTTP; los fallos inesperados usan un mensaje público estable. Define una política de errores propia si tu aplicación necesita reglas adicionales. IssoraCore no impone base de datos, driver SQL, pool de conexiones, transacciones ni configuración de despliegue.
+En REST, `ResourceNotFoundException` (y el resultado nulo de las consultas) produce 404, `ConflictException` produce 409 y una excepción inesperada produce 500 sin incluir su diagnóstico en `errors`. Los mensajes públicos explícitos de las dos primeras excepciones **sí** aparecen en la respuesta: trátalos como parte de la API. Las variantes con validación responden 201 por defecto si la operación tiene éxito. En GraphQL los errores se expresan en el DTO, no como códigos HTTP; `ConflictException` no tiene tratamiento especial allí y se clasifica como error interno. Define una política de errores propia si tu aplicación necesita reglas adicionales. IssoraCore no impone base de datos, driver SQL, pool de conexiones, transacciones ni configuración de despliegue.
 
 ## Desarrollo
 
@@ -314,4 +374,4 @@ Para ejecutar las pruebas de regresión:
 ./mvnw test
 ```
 
-Las pruebas existentes no son un benchmark ni verifican el rendimiento en una aplicación MVC con Hibernate y una base SQL real.
+Para comprobar además que un proyecto Maven independiente resuelve y consume el JAR instalado y satisface los mínimos de dependencias, ejecuta `bash consumer-smoke/verify.sh` (requiere `mvn`, Java 21 y Python 3). Las pruebas existentes no son un benchmark ni verifican el rendimiento en una aplicación MVC con Hibernate y una base SQL real.

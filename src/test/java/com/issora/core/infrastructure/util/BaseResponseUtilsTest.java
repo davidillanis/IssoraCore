@@ -1,5 +1,6 @@
 package com.issora.core.infrastructure.util;
 
+import com.issora.core.domain.exception.ConflictException;
 import com.issora.core.domain.exception.ResourceNotFoundException;
 import com.issora.core.infrastructure.dto.response.GenericResponse;
 import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
@@ -15,6 +16,7 @@ import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -68,6 +70,27 @@ class BaseResponseUtilsTest {
         assertFailure(BaseResponseUtils.customResponse(HttpStatus.OK, HttpStatus.BAD_REQUEST,
                 EMessage.SUCCESSFUL, EMessage.BAD_REQUEST, deleteMissing), HttpStatus.NOT_FOUND,
                 EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+    }
+
+    @Test
+    void recognizedErrorsReturnExplicitPublicMessages() {
+        String missing = "Verifica los datos de tu comprobante.";
+        String conflict = "Esta solicitud de recarga ya se usó con otros datos.";
+        assertFailure(BaseResponseUtils.responseCore((Runnable) () -> {
+            throw ResourceNotFoundException.withPublicMessage(missing);
+        }), HttpStatus.NOT_FOUND, EMessage.RESOURCE_NOT_FOUND, missing);
+        assertFailure(BaseResponseUtils.responseCore((Runnable) () -> {
+            throw new ConflictException(conflict);
+        }), HttpStatus.CONFLICT, EMessage.CONFLICT, conflict);
+        assertFailure(BaseResponseUtils.responseCore((Runnable) () -> {
+            throw ResourceNotFoundException.withPublicMessage(" ");
+        }), HttpStatus.NOT_FOUND, EMessage.RESOURCE_NOT_FOUND, EMessage.RESOURCE_NOT_FOUND.getMessage());
+
+        var response = BaseResponseUtils.asyncList(() -> CompletableFuture.failedFuture(
+                new CompletionException(new ConflictException(conflict)))).join();
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        var body = assertInstanceOf(ResponseStatusDTO.class, response.getBody());
+        assertEquals(List.of(conflict), body.errors());
     }
 
     @Test

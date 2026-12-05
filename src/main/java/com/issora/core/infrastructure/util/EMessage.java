@@ -13,7 +13,8 @@ public enum EMessage {
     UNAUTHENTICATED("Not authenticated"),
     AUTHENTICATED("Authenticated successfully"),
     UNSUPPORTED_REVERSAL("Unsupported reversal operation"),
-    ERROR_GENERIC("An error has occurred");
+    ERROR_GENERIC("An error has occurred"),
+    CONFLICT("Conflict");
 
     private final String value;
 
