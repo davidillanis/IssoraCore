@@ -2,38 +2,50 @@
 
 Librería Java para aplicaciones Spring Boot que reúne respuestas REST y GraphQL, paginación, validación, mapeo de objetos y utilidades comunes. Se distribuye como JAR; no inicia un servidor ni proporciona controladores o esquemas GraphQL.
 
-**Coordenadas Maven:** `com.issora.core:issora-core:0.3.1` · **Java:** 21 · **Spring Boot (padre del proyecto):** 4.1.0
+**Artefacto Maven** `com.issora.core:issora-core` · **Java** 21 · **Spring Boot del proyecto** 4.1.0
+
+| Versión | Disponibilidad | API REST |
+| --- | --- | --- |
+| `0.3.2` | Publicada en GitHub Packages | `RestResponses.get`, `RestResponse<T>` y `PublicRestException` |
+| `0.3.3-SNAPSHOT` | Versión de desarrollo. Instálala localmente o resuélvela desde un repositorio con snapshots habilitados. | Añade `create`, `getAll` y `execute` |
+
+### Cambios en 0.3.2
+
+La consulta individual ejecuta el proveedor una vez y devuelve `404` para `Optional.empty()`. Los errores públicos pueden llevar un estado `4xx`, varios detalles y un código opcional. La API `BaseResponseUtils` permite migrar controlador por controlador. [Contrato REST](docs/propuesta-rest-responses.md)
 
 ## Inicio rápido
 
-1. Necesitas Java 21 y Maven (o el wrapper `./mvnw`). Instala el JAR localmente con `./mvnw clean install` o configúralo desde GitHub Packages como se indica más abajo.
-2. Añade `com.issora.core:issora-core:0.3.1` al `pom.xml` de tu aplicación y una dependencia web de Spring MVC: `spring-web` tiene alcance `provided` en IssoraCore y debe aportarlo el consumidor.
-3. Utiliza sus clases en tu propia aplicación. Por ejemplo, en un controlador Spring MVC:
+Añade IssoraCore y Spring MVC al POM de tu aplicación. En el controlador, pasa a `RestResponses.get` una consulta que devuelve `Optional<T>`. En este ejemplo hay un producto con ID 17. [Configuración Maven](#instalación)
 
 ```java
-import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
-import com.issora.core.infrastructure.util.BaseResponseUtils;
+import com.issora.core.rest.RestResponse;
+import com.issora.core.rest.RestResponses;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Optional;
+
 @RestController
-class HelloController {
-    @GetMapping("/hello/{name}")
-    ResponseEntity<ResponseStatusDTO<String>> hello(@PathVariable String name) {
-        return BaseResponseUtils.responseCore(() -> "Hola, " + name);
+class ProductController {
+    @GetMapping("/products/{id}")
+    ResponseEntity<RestResponse<ProductDto>> find(@PathVariable long id) {
+        return RestResponses.get(() -> id == 17
+                ? Optional.of(new ProductDto(17, "Café")) : Optional.empty());
     }
+
+    record ProductDto(long id, String name) {}
 }
 ```
 
-`GET /hello/Ana` devuelve 200. Si serializas su `ResponseStatusDTO` con `MapperObject.toJson` (Jackson 2), el resultado es:
+`GET /products/17` devuelve `200` con el producto en `data`. `GET /products/99` devuelve `404`.
 
 ```json
-{"isSuccess":true,"message":"Successful operation","errors":null,"data":"Hola, Ana"}
+{"isSuccess":true,"message":"Successful operation","errors":null,"data":{"id":17,"name":"Café"}}
 ```
 
-IssoraCore **no arranca una aplicación** ni registra este controlador: el ejemplo pertenece al proyecto consumidor. El JSON servido por Spring MVC depende del serializador configurado por esa aplicación; comprueba en ella el formato de `EMessage` (en particular si usa Jackson 3).
+Con un servicio real, usa `RestResponses.get(() -> productService.findById(id))`. Si el servicio retorna un valor anulable, adáptalo con `Optional.ofNullable(productService.findById(id))` dentro del proveedor. La aplicación define la ruta, los permisos, la consulta y el DTO que expone.
 
 ### Contenido
 
@@ -42,6 +54,7 @@ IssoraCore **no arranca una aplicación** ni registra este controlador: el ejemp
 - [Respuestas REST y listas](#respuestas-rest)
 - [Respuestas GraphQL](#respuestas-graphql)
 - [Paginación](#paginación)
+- [Migración y resultados](#migración-y-resultados)
 - [Mapeo de objetos](#mapeo-de-objetos)
 - [Interfaces y validación](#interfaces-y-validación)
 - [Utilidades de campos, geografía y tiempo](#utilidades-de-campos-geografía-y-tiempo)
@@ -51,23 +64,42 @@ IssoraCore **no arranca una aplicación** ni registra este controlador: el ejemp
 
 ## Instalación
 
-Para instalar la versión del código fuente en el repositorio Maven local:
+### Usar la versión publicada
 
-```bash
-./mvnw clean install
+Registra GitHub Packages en `<repositories>` del POM consumidor. La credencial de solo lectura se configura en un servidor con ID `github` en el `settings.xml` de Maven. [Guía de autenticación](deploy.md)
+
+```xml
+<repositories>
+    <repository>
+        <id>github</id>
+        <url>https://maven.pkg.github.com/davidillanis/IssoraCore</url>
+    </repository>
+</repositories>
 ```
 
-En el `pom.xml` de la aplicación consumidora:
+Añade las dependencias en `<dependencies>`. Si tu aplicación ya tiene un starter MVC de Spring Boot, basta con añadir IssoraCore.
 
 ```xml
 <dependency>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.3.1</version>
+    <version>0.3.2</version>
+</dependency>
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-webmvc</artifactId>
 </dependency>
 ```
 
-Si consumes la librería desde GitHub Packages, configura el repositorio y las credenciales de Maven según la [guía de publicación e instalación](deploy.md). Los ejemplos de versión de esa guía son antiguos: utiliza `0.3.1` o la versión que hayas publicado. Para compilaciones de aplicaciones consumidoras en Docker/Koyeb, consulta la [guía de despliegue](deploy-proyect-koyeb.md).
+### Probar la versión de desarrollo
+
+Desde la raíz de IssoraCore, instala el código actual con Java 21 y el wrapper de Maven.
+
+```bash
+./mvnw clean install
+```
+
+Usa esa instalación desde el POM consumidor cambiando la versión de IssoraCore a `0.3.3-SNAPSHOT`. Para compilaciones de aplicaciones consumidoras en Docker o Koyeb, consulta la configuración de Maven en la guía de despliegue. [Guía de despliegue](deploy-proyect-koyeb.md)
 
 La aplicación consumidora debe aportar `spring-web` (declarado con alcance `provided` en esta librería), por ejemplo mediante su dependencia web habitual. Los módulos de GraphQL incluidos son DTO y utilidades: no instalan un servidor GraphQL. `MapperObject` usa Jackson **2** directamente (`com.fasterxml.jackson.*`); no comparte automáticamente la configuración de Jackson de la aplicación.
 
@@ -105,6 +137,7 @@ com.issora.core
 │   ├── model                 # UserPort, ApplicationPort, DTO de usuarios/notificaciones/billeteras y EOsType
 │   └── validation            # OnCreate, OnUpdate, NonZero y DifferentTransferUsers
 ├── domain/exception          # ResourceNotFoundException, ConflictException
+├── rest                      # RestResponses, RestResponse, PublicRestException
 └── infrastructure
     ├── dto                   # CoordinateDTO, GenericRequest, GenericResponse, ResponseStatusDTO
     ├── entity                # GenericEntity
@@ -114,6 +147,134 @@ com.issora.core
 ```
 
 ## Respuestas REST
+
+`RestResponses` es la clase que llamas desde un controlador. Sus métodos estáticos ejecutan la consulta o acción que proporciones y devuelven un `ResponseEntity<RestResponse<T>>`. `ResponseEntity` contiene el estado HTTP y `RestResponse<T>` representa el cuerpo JSON. `T` es el tipo de `data`, por ejemplo `ProductDto`, `List<ProductDto>` o `PageResponseDTO<ProductDto>`.
+
+| Campo | Cómo se usa |
+| --- | --- |
+| `isSuccess` | Booleano que indica si la operación terminó correctamente. |
+| `message` | Mensaje general. Los éxitos usan `Successful operation`. |
+| `data` | Resultado en caso de éxito. En un error se devuelve `null`. |
+| `errors` | `null` en éxito. En un error contiene los detalles públicos y puede ser un arreglo vacío. |
+| `code` | Identificador opcional para que el cliente reconozca un error. Se omite del JSON cuando no hay código. |
+
+Pasa la llamada al servicio **dentro de la lambda**. Así IssoraCore puede ejecutar la operación una vez, convertir un fallo en una respuesta HTTP y, para un alta inválida, omitir la ejecución. El servicio sigue definiendo la consulta, las reglas de negocio y los datos que se exponen.
+
+| Operación | Uso | Respuesta |
+| --- | --- | --- |
+| `get(consulta)` | Consultar un recurso con `Supplier<Optional<T>>` | `200` con el recurso o `404` si el `Optional` está vacío |
+| `create(binding, acción)` | Crear a partir de una solicitud validada | `201` con el recurso creado o `400` con los errores de validación |
+| `getAll(consulta)` | Consultar una lista simple | `200` con los elementos. Una lista vacía produce `data: []` |
+| `execute(estado, acción)` | Devolver una página, confirmación o resultado con estado explícito | Estado `2xx` seleccionado y cuerpo común. Rechaza `204`, `205` y estados fuera de `2xx` antes de llamar al proveedor |
+
+### Consultar un recurso con `get`
+
+Si tu servicio ofrece `Optional<ProductDto> findById(long id)`, úsalo directamente. Si el servicio antiguo devuelve `ProductDto` o `null`, usa `Optional.ofNullable` dentro del proveedor. Escoge la línea que corresponda a la firma real del servicio.
+
+```java
+// Servicio que devuelve Optional<ProductDto>
+return RestResponses.get(() -> productService.findById(id));
+
+// Servicio que devuelve ProductDto anulable
+return RestResponses.get(() -> Optional.ofNullable(productService.findNullableById(id)));
+```
+
+`Optional.empty()` expresa que la consulta terminó y el recurso está ausente. Si el proveedor devuelve `null` en lugar de un `Optional`, `get` devuelve `500` genérico. Un `404` por ausencia tiene este cuerpo.
+
+```json
+{
+  "isSuccess": false,
+  "message": "Resource not found",
+  "errors": ["Resource not found"],
+  "data": null
+}
+```
+
+### Crear un recurso con `create`
+
+Con `0.3.3-SNAPSHOT`, coloca `BindingResult` inmediatamente después de `@Valid @RequestBody` en la firma del controlador. Spring valida `ProductRequest` y llena el resultado. Importa `jakarta.validation.Valid`, `jakarta.validation.constraints.NotBlank` y `org.springframework.validation.BindingResult`.
+
+```java
+record ProductRequest(@NotBlank(message = "El nombre es obligatorio") String name) {}
+
+@PostMapping("/products")
+ResponseEntity<RestResponse<ProductDto>> create(
+        @Valid @RequestBody ProductRequest request, BindingResult binding) {
+    return RestResponses.create(binding, "INVALID_PRODUCT", () -> productService.create(request));
+}
+```
+
+`create` ejecuta la acción una vez si la solicitud es válida y devuelve `201` con el DTO creado. Si hay errores, devuelve `400` con los mensajes de campo y de objeto, en el orden del `BindingResult`, sin llamar al servicio. Usa `create(binding, acción)` si el cliente solo necesita los mensajes. Si proporcionas un código, debe contener texto y se usa únicamente en el error de validación. Una solicitud cuyo JSON no se puede leer se gestiona en Spring MVC antes de entrar al controlador.
+
+```json
+{
+  "isSuccess": false,
+  "message": "Validation failed",
+  "code": "INVALID_PRODUCT",
+  "errors": ["name: El nombre es obligatorio"],
+  "data": null
+}
+```
+
+Si el alta necesita la cabecera `Location`, la aplicación debe construirla a partir del recurso creado. `create` devuelve el estado y el cuerpo. Un resultado `null` de la acción se trata como fallo inesperado.
+
+### Devolver una lista con `getAll`
+
+Con `0.3.3-SNAPSHOT`, el servicio devuelve una `List<ProductDto>` ya filtrada y proyectada. El controlador decide qué parámetros recibe y pasa la consulta a `getAll`.
+
+```java
+@GetMapping("/products")
+ResponseEntity<RestResponse<List<ProductDto>>> list(@RequestParam(defaultValue = "") String prefix) {
+    return RestResponses.getAll(() -> productService.findByNamePrefix(prefix));
+}
+```
+
+Si la búsqueda no encuentra coincidencias, el servicio devuelve `List.of()`. El cliente recibe `200` y puede procesar `data` siempre como arreglo en las respuestas exitosas. Una lista `null` produce `500` genérico.
+
+```json
+{"isSuccess":true,"message":"Successful operation","errors":null,"data":[]}
+```
+
+### Elegir un estado de éxito con `execute`
+
+Con `0.3.3-SNAPSHOT`, usa `execute` cuando la aplicación elige el estado de éxito. Para un resultado inmediato puedes usar `200`. Para una acción aceptada cuyo trabajo sigue pendiente puedes usar `202`, siempre que tu servicio se encargue de ponerla en cola. IssoraCore llama al proveedor de forma síncrona y envuelve su resultado. Si el proveedor devuelve `null`, el cuerpo de éxito contiene `data: null`.
+
+```java
+@PostMapping("/exports")
+ResponseEntity<RestResponse<ExportReceipt>> startExport() {
+    return RestResponses.execute(HttpStatus.ACCEPTED, () -> exportService.enqueue());
+}
+```
+
+Para una página, devuelve un `PageResponseDTO<T>` desde el servicio y usa `execute(HttpStatus.OK, ...)`. Para un endpoint cuyo contrato exige `204` sin cuerpo, usa `ResponseEntity.noContent().build()` en el controlador, después de ejecutar la operación. [Ejemplo paginado](#uso-de-pageresponsedto-y-pagerequestdto-en-controladores-rest)
+
+### Errores de negocio
+
+Usa `PublicRestException` dentro de la consulta o acción para declarar un fallo que el cliente puede recibir. Este ejemplo devuelve `409` y permite que el cliente identifique el caso por `PRODUCT_EXISTS`.
+
+```java
+throw PublicRestException.of(
+        HttpStatus.CONFLICT,
+        "El producto ya existe",
+        List.of("Elige otro nombre."),
+        "PRODUCT_EXISTS");
+```
+
+Usa `List.of()` si basta el mensaje general. La variante de tres argumentos omite `code`. Para las excepciones comunes, `ResourceNotFoundException` devuelve `404` y puede incluir un detalle con `withPublicMessage(...)`. `ConflictException` devuelve `409` con su mensaje público. Un fallo inesperado, incluida una `ResponseStatusException` lanzada dentro del proveedor, devuelve `500` genérico y queda registrado en el servidor.
+
+```json
+{
+  "isSuccess": false,
+  "message": "El producto ya existe",
+  "code": "PRODUCT_EXISTS",
+  "errors": ["Elige otro nombre."],
+  "data": null
+}
+```
+
+Para un fallo esperado, declara un estado `4xx` y detalles pensados para el cliente. Un problema de configuración, como pasar un código de validación en blanco a `create` o un estado inválido a `execute`, lanza `IllegalArgumentException` antes de ejecutar la acción. [Pruebas de contrato HTTP](consumer-smoke/src/test/java/com/issora/core/test/CatalogContractSmokeTest.java)
+
+### API compatible para controladores existentes
 
 `ResponseStatusDTO<T>` contiene `isSuccess`, `message`, `errors` y `data`. Los mensajes de `EMessage` se serializan como texto. La fábrica `of` conserva el valor recibido en `errors`, incluso si es `null`; las respuestas REST correctas creadas por `BaseResponseUtils` usan `errors = null`.
 
@@ -249,28 +410,49 @@ El límite de desplazamiento (`long`) es inclusivo y lo define la aplicación; n
 
 ### Uso de `PageResponseDTO` y `PageRequestDTO` en controladores REST
 
-Ejemplo ilustrativo: `UserResponseDTO`, `userService` y `userRepository` son tipos de la aplicación consumidora, no clases provistas por IssoraCore. Proyecta únicamente los campos que quieras exponer.
+Con `0.3.3-SNAPSHOT`, el controlador puede envolver la página mediante `execute`. Importa `PageRequestDTO` y `PageResponseDTO` desde `com.issora.core.infrastructure.graphql.dto`. Este ejemplo usa el DTO, el servicio y el repositorio de usuarios de la aplicación consumidora.
 
 ```java
-// Controlador REST con paginación.
-@GetMapping("/list")
-public ResponseEntity<ResponseStatusDTO<PageResponseDTO<UserResponseDTO>>> list(@Valid PageRequestDTO pageRequestDTO) {
-    return BaseResponseUtils.responseCore(() -> userService.list(pageRequestDTO));
+@GetMapping("/users")
+ResponseEntity<RestResponse<PageResponseDTO<UserResponseDTO>>> list(PageRequestDTO request) {
+    return RestResponses.execute(HttpStatus.OK, () -> userService.list(request));
 }
 ```
 
+En el servicio, aplica los límites antes de consultar la base de datos. El máximo de `10_000` y los campos de ordenación pertenecen al contrato de este endpoint.
+
 ```java
-// Servicio
-@Transactional(readOnly = true)
-public PageResponseDTO<UserResponseDTO> list(PageRequestDTO pageRequestDTO) {
-    var pageable = pageRequestDTO.toPageable();
-    var users = userRepository.findAll(pageable);
-    return PageResponseDTO.of(users.map(user ->
-            new UserResponseDTO(user.getId(), user.getName()))); // DTO público propio de la aplicación.
+public PageResponseDTO<UserResponseDTO> list(PageRequestDTO request) {
+    Pageable pageable;
+    try {
+        pageable = request.toPageable(Set.of("name", "createdAt"), 10_000L);
+    } catch (IllegalArgumentException invalidPage) {
+        throw PublicRestException.of(
+                HttpStatus.BAD_REQUEST,
+                "Paginación inválida",
+                List.of("Ordena por name o createdAt y usa un desplazamiento máximo de 10000."),
+                "INVALID_PAGINATION");
+    }
+    return PageResponseDTO.of(userRepository.findAll(pageable)
+            .map(user -> new UserResponseDTO(user.getId(), user.getName())));
 }
 ```
 
-`@Valid` por sí solo no impone límites a `PageRequestDTO`: `toPageable()` aplica los valores predeterminados descritos arriba. La variante con campos admitidos y desplazamiento máximo debe invocarse explícitamente; si necesitas rechazar página o tamaño inválidos en vez de sustituirlos, añade validación en la aplicación consumidora.
+`GET /users?page=0&size=10&sortBy=name&direction=ASC` devuelve la página completa en `data`. Si no hay resultados, `content` es `[]` y `PageResponseDTO.of(page)` conserva los metadatos de la consulta. El límite se aplica mediante `toPageable(Set, long)`. Si tu aplicación necesita rechazar un tamaño fuera de rango, añade esa regla al contrato de entrada. [Controlador de ejemplo](consumer-smoke/src/test/java/com/issora/core/test/CatalogExampleController.java) · [Pruebas de paginación](consumer-smoke/src/test/java/com/issora/core/test/CatalogContractSmokeTest.java)
+
+## Migración y resultados
+
+Migra un endpoint a la vez. Elige `get`, `create`, `getAll` o `execute` según el estado y el cuerpo que espera el cliente. Conserva las decisiones de autenticación, caché, filtros y persistencia en la aplicación. Al cambiar un listado de `BaseResponseUtils.list` a `getAll`, comprueba que el cliente acepte el cambio de `204` sin cuerpo a `200` con `data: []`.
+
+Se ejecutaron 24 casos de Spring MVC con controladores reales y servicios simulados, cuatro por aplicación antes y cuatro después de usar `0.3.3-SNAPSHOT`.
+
+| Aplicación | Resultado observado |
+| --- | --- |
+| Serenazgo, `IncidentCategoriesController` | Conservó `201` en el alta, `400` para una solicitud inválida y `200` para una página vacía. El fallo inesperado del listado pasó de `404` con detalle técnico a `500` genérico. |
+| Delivery, `ProductController` | Conservó los estados y campos verificados para altas, errores de validación, páginas vacías y fallos de consulta. |
+| Andiva, `PassengerController` | Conservó los resultados verificados para guardado, validación, sugerencias vacías y páginas vacías. |
+
+La comparación cubrió estados y cuerpos HTTP de los endpoints seleccionados. Los filtros de seguridad, la persistencia real y los clientes desplegados requieren verificaciones en el consumidor. [Plan de verificación](docs/plan-verificacion-validacion.md)
 
 ## Mapeo de objetos
 
@@ -364,7 +546,7 @@ Son contratos de datos compartidos; esta librería no implementa servicios de us
 
 ## Compatibilidad y seguridad
 
-En REST, `ResourceNotFoundException` (y el resultado nulo de las consultas) produce 404, `ConflictException` produce 409 y una excepción inesperada produce 500 sin incluir su diagnóstico en `errors`. Los mensajes públicos explícitos de las dos primeras excepciones **sí** aparecen en la respuesta: trátalos como parte de la API. Las variantes con validación responden 201 por defecto si la operación tiene éxito. En GraphQL los errores se expresan en el DTO, no como códigos HTTP; `ConflictException` no tiene tratamiento especial allí y se clasifica como error interno. Define una política de errores propia si tu aplicación necesita reglas adicionales. IssoraCore no impone base de datos, driver SQL, pool de conexiones, transacciones ni configuración de despliegue.
+Antes de subir de versión, compara los estados y el JSON que consumen tus clientes. En REST, la ausencia se expresa con `Optional.empty()` en `RestResponses.get` o con `null` en la sobrecarga de consulta de `BaseResponseUtils.responseCore`. Trata los detalles públicos como parte del contrato del endpoint. En GraphQL, los estados de error pertenecen al DTO y `ConflictException` se clasifica como error interno. La aplicación define su persistencia, sus transacciones y su configuración de despliegue.
 
 ## Desarrollo
 

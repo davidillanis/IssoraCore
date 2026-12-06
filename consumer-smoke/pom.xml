@@ -25,7 +25,7 @@
         <dependency>
             <groupId>com.issora.core</groupId>
             <artifactId>issora-core</artifactId>
-            <version>0.3.1</version>
+            <version>0.3.3-SNAPSHOT</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -33,4 +33,16 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <profiles>
+        <profile>
+            <id>github-packages</id>
+            <repositories>
+                <repository>
+                    <id>github</id>
+                    <url>https://maven.pkg.github.com/davidillanis/IssoraCore</url>
+                </repository>
+            </repositories>
+        </profile>
+    </profiles>
 </project>

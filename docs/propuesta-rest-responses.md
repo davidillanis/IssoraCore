@@ -10,17 +10,17 @@ La revisión de 227 métodos HTTP en 44 controladores mostró consultas individu
 
 ## Métodos propuestos
 
-`get` está implementado y cubierto por pruebas de la librería. `create`, `getAll`, `execute` y `delete` siguen en diseño.
+`get` está disponible desde `0.3.2`. `create`, `getAll` y `execute` están implementados y verificados en el JAR de desarrollo `0.3.3-SNAPSHOT`. `delete` sigue en diseño.
 
 | Método | Cuándo usarlo | Éxito | Entrega |
 |---|---|---|---|
 | `get(consulta)` | Resolver una consulta que devuelve un `Optional<T>`. | `200` con el recurso. `Optional.empty()` da `404`. | Implementada en Fase 1 |
-| `create(validación, acción)` | Crear un recurso cuando el cliente espera el estado de creación. Si Spring ya gestiona la validación, se puede usar una variante que solo recibe la acción. | `201` con el resultado. Si el `BindingResult` contiene errores, devuelve `400` y la acción queda sin ejecutar. | Siguiente |
-| `getAll(consulta)` | Entregar todos los elementos devueltos por una consulta de lista simple. La aplicación puede filtrar el resultado, como en una búsqueda o una lista de sugerencias. | `200` con los resultados en `data`. Una lista vacía válida se representa como `data: []`. | Siguiente |
-| `execute(estado, acción)` | Devolver un resultado con un estado explícito, por ejemplo una actualización, una confirmación o una página ya construida. Una variante con `BindingResult` puede recibir el estado, la validación y la acción si un caso la justifica. | El estado indicado por el controlador, con el cuerpo común. | Al adoptar esos casos |
+| `create(validación, acción)` | Crear un recurso después de revisar el `BindingResult` de Spring. La variante `create(validación, código, acción)` añade un código principal a los errores de validación. | `201` con el resultado. Si el `BindingResult` contiene errores, devuelve `400` y la acción queda sin ejecutar. | Fase 5 |
+| `getAll(consulta)` | Entregar todos los elementos devueltos por una consulta de lista simple. La aplicación puede filtrar el resultado, como en una búsqueda o una lista de sugerencias. | `200` con los resultados en `data`. Una lista vacía válida se representa como `data: []`. | Fase 5 |
+| `execute(estado, acción)` | Devolver un resultado con un estado explícito, por ejemplo una actualización, una confirmación o una página ya construida. | El estado `2xx` indicado por el controlador, con el cuerpo común. | Fase 6 |
 | `delete(acción)` | Ejecutar una eliminación o revocación cuyo contrato termina con `204`. | `204` con cuerpo vacío. Ante un fallo, se aplica el contrato de errores. | Al adoptar ese caso |
 
-`execute` se usa para estados de éxito que admiten un cuerpo. También cubre el login, la renovación del token, la validación que devuelve un booleano y la información general de la aplicación. La regla de ausencia que produce `404` pertenece a `get`. Los endpoints con otra representación, como un webhook que confirma con `200` y cuerpo vacío, pueden usar Spring MVC directamente.
+`execute` requiere un estado `2xx` que admita un cuerpo. Rechaza `204`, `205` y los estados fuera de `2xx` antes de ejecutar la acción. La regla de ausencia que produce `404` pertenece a `get`. Los endpoints con otra representación pueden usar Spring MVC directamente.
 
 Para paginar, se reutilizan `PageRequestDTO` y `PageResponseDTO`. Si una aplicación ya publica un `Page<T>` de Spring Data, puede devolverlo con `execute` y conservar su formato. Un método `page` se justifica cuando una prueba con controladores muestre qué trabajo adicional puede ahorrar.
 
@@ -35,6 +35,9 @@ return RestResponses.get(() -> productService.findById(id));
 // Crear después de validar el formulario.
 return RestResponses.create(bindingResult, () -> productService.create(request));
 
+// Dar un código común a los errores de validación.
+return RestResponses.create(bindingResult, "INVALID_PRODUCT", () -> productService.create(request));
+
 // Buscar coincidencias. Una búsqueda sin resultados devuelve List.of().
 return RestResponses.getAll(() -> productService.suggestNames(query));
 
@@ -43,10 +46,9 @@ return RestResponses.execute(HttpStatus.OK, () -> orderService.confirmDelivery(i
 
 // Entregar una página que el servicio ya construyó.
 return RestResponses.execute(HttpStatus.OK, () -> productService.list(pageRequest));
-
-// Revocar una clave. El contrato solo confirma con 204.
-return RestResponses.delete(() -> keyService.revoke(id));
 ```
+
+Las acciones de `create` devuelven el recurso creado y las consultas de `getAll` devuelven una lista. En ambos casos un resultado nulo produce un `500` genérico. Para validar y construir páginas en el consumidor, hay un ejemplo completo con atributos de ordenación permitidos y un máximo de desplazamiento. [Controlador de catálogo](../consumer-smoke/src/test/java/com/issora/core/test/CatalogExampleController.java)
 
 ## Errores y formato JSON
 

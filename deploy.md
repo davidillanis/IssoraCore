@@ -61,7 +61,7 @@ Cada versión debe ser única.
 Ejemplo:
 
 ```xml
-<version>0.0.2</version>
+<version>0.3.2</version>
 ```
 
 > ❌ No se puede reutilizar una versión ya publicada (error 409 Conflict)
@@ -97,7 +97,7 @@ Agregar dependencia:
 <dependency>
     <groupId>com.issora.core</groupId>
     <artifactId>issora-core</artifactId>
-    <version>0.0.2</version>
+    <version>0.3.2</version>
 </dependency>
 ```
 

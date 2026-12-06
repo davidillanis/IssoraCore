@@ -2,11 +2,14 @@ package com.issora.core.rest;
 
 import com.issora.core.domain.exception.ConflictException;
 import com.issora.core.domain.exception.ResourceNotFoundException;
+import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
 import com.issora.core.infrastructure.util.EMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.BindingResult;
 
 import java.util.List;
 import java.util.Objects;
@@ -26,13 +29,64 @@ public final class RestResponses {
      * Adapt a nullable service result with {@link Optional#ofNullable(Object)}.
      */
     public static <T> ResponseEntity<RestResponse<T>> get(Supplier<Optional<T>> query) {
-        try {
+        return respond("lookup", () -> {
             Optional<T> result = Objects.requireNonNull(query.get(), "REST lookup returned a null Optional");
             if (result.isEmpty()) {
                 return failure(HttpStatus.NOT_FOUND, EMessage.RESOURCE_NOT_FOUND, null);
             }
-            return ResponseEntity.ok(new RestResponse<>(
-                    true, EMessage.SUCCESSFUL.getMessage(), null, null, result.get()));
+            return success(HttpStatus.OK, result.get());
+        });
+    }
+
+    /** Creates a resource with HTTP 201 after successful request validation. */
+    public static <T> ResponseEntity<RestResponse<T>> create(BindingResult binding, Supplier<T> action) {
+        return create(binding, null, action);
+    }
+
+    /**
+     * Creates a resource or returns HTTP 400 with the field and object errors.
+     * A validation code, when supplied, must contain a non-blank value.
+     * The action runs once for valid requests and must return the created resource.
+     */
+    public static <T> ResponseEntity<RestResponse<T>> create(
+            BindingResult binding, String validationCode, Supplier<T> action) {
+        if (validationCode != null && validationCode.isBlank()) {
+            throw new IllegalArgumentException("A validation code must not be blank");
+        }
+        if (binding.hasErrors()) {
+            var validation = ResponseStatusDTO.fromBindingResult(binding, EMessage.ERROR_VALIDATION);
+            return ResponseEntity.badRequest().body(new RestResponse<>(
+                    false, validation.message().getMessage(), validationCode, validation.errors(), null));
+        }
+        return respond("creation", () -> success(HttpStatus.CREATED,
+                Objects.requireNonNull(action.get(), "REST creation returned null")));
+    }
+
+    /**
+     * Returns a collection with HTTP 200. An empty list remains an empty list in the response.
+     * The query must return a non-null list.
+     */
+    public static <T> ResponseEntity<RestResponse<List<T>>> getAll(Supplier<? extends List<T>> query) {
+        return respond("list query", () -> success(HttpStatus.OK,
+                Objects.requireNonNull(query.get(), "REST list query returned null")));
+    }
+
+    /**
+     * Runs an action and returns its result, such as a page built by the application.
+     * The status must be a 2xx status that permits a response body.
+     */
+    public static <T> ResponseEntity<RestResponse<T>> execute(HttpStatusCode status, Supplier<T> action) {
+        if (status == null || !status.is2xxSuccessful() || status.value() == HttpStatus.NO_CONTENT.value()
+                || status.value() == HttpStatus.RESET_CONTENT.value()) {
+            throw new IllegalArgumentException("REST execution requires a 2xx status that permits a body");
+        }
+        return respond("operation", () -> success(status, action.get()));
+    }
+
+    private static <T> ResponseEntity<RestResponse<T>> respond(
+            String operation, Supplier<ResponseEntity<RestResponse<T>>> response) {
+        try {
+            return response.get();
         } catch (PublicRestException error) {
             return ResponseEntity.status(error.getStatus()).body(new RestResponse<>(
                     false, error.getMessage(), error.getCode(), error.getDetails(), null));
@@ -41,10 +95,15 @@ public final class RestResponses {
         } catch (ConflictException error) {
             return failure(HttpStatus.CONFLICT, EMessage.CONFLICT, error.getMessage());
         } catch (Exception error) {
-            log.error("REST lookup failed", error);
+            log.error("REST {} failed", operation, error);
             return failure(HttpStatus.INTERNAL_SERVER_ERROR, EMessage.INTERNAL_SERVER_ERROR,
                     EMessage.ERROR_GENERIC.getMessage());
         }
+    }
+
+    private static <T> ResponseEntity<RestResponse<T>> success(HttpStatusCode status, T data) {
+        return ResponseEntity.status(status).body(new RestResponse<>(
+                true, EMessage.SUCCESSFUL.getMessage(), null, null, data));
     }
 
     private static <T> ResponseEntity<RestResponse<T>> failure(HttpStatus status, EMessage message, String detail) {

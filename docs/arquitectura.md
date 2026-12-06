@@ -4,7 +4,7 @@
 
 Mantener **un JAR Maven y organizar el código por capacidades**. IssoraCore se usa mediante llamadas explícitas desde los controladores de Spring Boot. El caso habitual debe requerir una sola llamada y sus parámetros imprescindibles. Cada aplicación puede aportar un error público propio cuando lo necesite.
 
-La consulta individual `RestResponses.get` está implementada en la librería y las demás operaciones siguen en diseño. La verificación HTTP desde un consumidor forma parte de la Fase 2. [Propuesta de RestResponses](propuesta-rest-responses.md) · [Plan de implementación](plan-implementacion.md) · [Plan de verificación y validación](plan-verificacion-validacion.md)
+La consulta individual `RestResponses.get` está disponible desde `0.3.2`. El JAR de desarrollo `0.3.3-SNAPSHOT` agrega altas validadas, listas y respuestas con estado explícito para casos como la paginación. [Propuesta de RestResponses](propuesta-rest-responses.md) · [Plan de implementación](plan-implementacion.md) · [Plan de verificación y validación](plan-verificacion-validacion.md)
 
 ## Responsabilidades y dependencias
 
@@ -22,8 +22,8 @@ El controlador entrega a IssoraCore la operación que debe ejecutar. IssoraCore 
 
 | Capacidad | Responsabilidad | Evolución recomendada |
 |---|---|---|
-| **Respuestas REST** | Ejecutar una operación concreta y construir su respuesta HTTP, con valores predeterminados y errores públicos extensibles. | La consulta individual está disponible en `com.issora.core.rest`. |
-| **Validación REST** | Presentar los errores de campo y los errores de toda la solicitud. La aplicación define sus restricciones. | Reutilizar la conversión del `BindingResult` al incorporar una operación validada. Mantener la lista de mensajes. |
+| **Respuestas REST** | Ejecutar una operación concreta y construir su respuesta HTTP, con valores predeterminados y errores públicos extensibles. | `com.issora.core.rest` contiene la consulta individual, la creación validada, el listado simple y la respuesta con estado explícito. |
+| **Validación REST** | Presentar los errores de campo y los errores de toda la solicitud. La aplicación define sus restricciones. | `RestResponses.create` usa la conversión de `BindingResult` y admite un código principal opcional. |
 | **Paginación** | Convertir parámetros a `Pageable` y representar el resultado. El consumidor puede indicar campos de ordenación y desplazamiento máximo. | Reutilizar `PageRequestDTO` y `PageResponseDTO`. Evaluar un paquete propio si al evolucionar la API se necesita un punto de entrada nuevo. |
 | **Otras utilidades y contratos existentes** | Mantener las utilidades de mapeo, fechas y geografía, además de los contratos actuales de integración y GraphQL. | Evolucionar cada capacidad según sus casos de uso. REST y GraphQL conservan sus propios contratos de respuesta. |
 

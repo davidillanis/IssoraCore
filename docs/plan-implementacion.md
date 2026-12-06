@@ -29,8 +29,8 @@ El [plan de verificación y validación](plan-verificacion-validacion.md) define
 - [x] **2.** Consumir el JAR local desde otro proyecto Maven y verificar su respuesta HTTP.
 - [ ] **3.** Publicar el artefacto y descargarlo desde un repositorio Maven local vacío.
 - [ ] **4.** Migrar un controlador piloto y registrar la comparación.
-- [ ] **5.** Entregar las operaciones de validación y listado conforme a sus propios contratos.
-- [ ] **6.** Verificar el contrato de paginación y extender el uso.
+- [x] **5.** Entregar las operaciones de validación y listado conforme a sus propios contratos.
+- [x] **6.** Verificar el contrato de paginación y extender el uso.
 
 Al cerrar cada fase, registrar en el cambio correspondiente **qué se entregó, cómo se comprobó y qué quedó pendiente**. La primera comprobación se hace sobre IssoraCore. Para contrastarla se eligen los casos útiles que estén disponibles y se documenta qué aportó cada uno.
 
@@ -139,14 +139,17 @@ La compilación limpia del Core pasó con **86 pruebas**. El script del consumid
 - Ejecutar el consumidor directamente en el repositorio local vacío. Esta comprobación empieza con la descarga del artefacto. El script `consumer-smoke/verify.sh` se usa para la verificación previa a la publicación, porque instala el JAR localmente.
 - Registrar las coordenadas descargadas y el resultado HTTP del consumidor. Si falla la resolución, distinguir entre acceso al repositorio, coordenadas incorrectas y un paquete que todavía no está disponible.
 
-Con el perfil Maven del repositorio remoto activo, desde la raíz de IssoraCore.
+Desde la revisión de la versión publicada (`f051c52` para `0.3.2`), activa el perfil `github-packages` del consumidor y usa un archivo de configuración Maven con la credencial de lectura.
 
 ```bash
 issora_release_repo=$(mktemp -d)
-mvn -B -ntp -f consumer-smoke/pom.xml -Dmaven.repo.local="$issora_release_repo" test
+mvn -B -ntp -f consumer-smoke/pom.xml -Pgithub-packages \
+    -s ~/.m2/issora-read-settings.xml -Dmaven.repo.local="$issora_release_repo" test
 ```
 
 **Cierre.** Un consumidor independiente descarga la versión publicada y puede ejecutar la prueba de la nueva API. Registrar la versión y el resultado de esa comprobación.
+
+Maven publicó `com.issora.core:issora-core:0.3.2` en GitHub Packages. Antes de publicar pasaron 86 pruebas del Core y 17 del consumidor con el JAR instalado localmente. La Fase 3 queda pendiente de V10, que usa una credencial de lectura y un repositorio Maven local vacío para ejecutar el consumidor con el JAR descargado. [Notas de la versión](../README.md#cambios-en-032) · [Matriz de verificación](plan-verificacion-validacion.md#matriz-del-primer-hito)
 
 ## Fase 4 · Adoptar la versión publicada en un proyecto piloto
 
@@ -192,6 +195,8 @@ La nota del piloto incluye **la versión publicada, el endpoint seleccionado, la
 
 **Cierre.** Cada operación tiene una llamada representativa, pruebas de contrato HTTP y un camino de adopción independiente.
 
+`RestResponses.create` devuelve `201` después de una validación exitosa y `400` con errores de campo y globales cuando Spring registra problemas. El consumidor puede aportar un código principal. `RestResponses.getAll` devuelve `200` con una lista en `data`, incluso cuando está vacía. Los casos E01 y E02 pasan desde el JAR de desarrollo `0.3.3-SNAPSHOT`. El consumidor también verifica el `204` de la API anterior para una lista vacía. [Controlador de ejemplo](../consumer-smoke/src/test/java/com/issora/core/test/CatalogExampleController.java) · [Pruebas HTTP](../consumer-smoke/src/test/java/com/issora/core/test/CatalogContractSmokeTest.java)
+
 ## Fase 6 · Consolidar paginación y extender la adopción
 
 1. Usar `PageRequestDTO` y `PageResponseDTO` en un listado REST de ejemplo. Comprobar los valores predeterminados existentes y documentar el tratamiento de un tamaño fuera de rango.
@@ -210,6 +215,20 @@ La nota del piloto incluye **la versión publicada, el endpoint seleccionado, la
 | Página sin datos | Verificar contenido vacío y metadatos del contrato de página que use la aplicación. |
 
 **Cierre.** Existe un listado paginado reproducible, se usan las convenciones acordadas y cada aplicación conserva sus decisiones de consulta y ordenación.
+
+`GET /catalog/page` del consumidor ejecuta una consulta paginada con `RestResponses.execute` y devuelve `PageResponseDTO.of(page)`. El ejemplo admite ordenar por `id` o `name` y configurar un desplazamiento máximo inclusivo de 20. Un atributo fuera de la lista o un desplazamiento superior producen un `400` público. Las pruebas verifican página 0 y tamaño 10 por defecto, recuperación del tamaño 10 fuera de rango, orden descendente y metadatos de una página vacía. [Ejemplo paginado](../consumer-smoke/src/test/java/com/issora/core/test/CatalogExampleController.java) · [Pruebas HTTP](../consumer-smoke/src/test/java/com/issora/core/test/CatalogContractSmokeTest.java)
+
+### Adopción probada en Andiva
+
+En una copia local de Andiva, commit `196fbf2`, se probaron tres rutas de `PassengerController` con `0.3.3-SNAPSHOT`. Cada método devuelve un `ResponseEntity<RestResponse<…>>` con el tipo de datos que ya entrega el servicio. Las rutas, los permisos y la consulta permanecen en Andiva.
+
+| Operación | Llamada del controlador | Contrato comprobado |
+|---|---|---|
+| Guardar un destino | `RestResponses.create(binding, () -> destinationSavedService.save(kind, request, principal))` | `201` para una solicitud válida y `400` con dos errores si faltan los datos requeridos. |
+| Sugerir destinos | `RestResponses.getAll(() -> destinationSavedService.suggestNames(search, pageRequestDTO))` | `200` con una lista vacía cuando no hay coincidencias. |
+| Listar destinos | `RestResponses.execute(HttpStatus.OK, () -> destinationSavedService.list(page, principal))` | `200` con el contenido y los metadatos de la página. Un tamaño de 101 usa el tamaño 10. |
+
+La verificación local obtuvo 98 pruebas aprobadas en la librería y 35 en el consumidor Maven. En Andiva pasaron las mismas cuatro pruebas HTTP con la versión de origen `0.2.9` y con la copia migrada a `0.3.3-SNAPSHOT`. La adopción probada usa una versión de desarrollo instalada localmente. La integración en las ramas de las aplicaciones puede usar la siguiente versión que se publique. [Matriz E01–E03](plan-verificacion-validacion.md#entregas-posteriores)
 
 ## Qué se revisa en cada entrega
 
