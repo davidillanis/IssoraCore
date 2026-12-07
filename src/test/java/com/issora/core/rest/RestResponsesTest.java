@@ -15,6 +15,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -23,6 +25,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,6 +100,76 @@ class RestResponsesTest {
                 }));
     }
 
+    @Test
+    void publishesTheDefaultSpanishMessageWithoutChangingDetailsOrCode() {
+        assertFailure(HttpStatus.CONFLICT, "Conflicto", List.of("El pedido ya fue entregado."),
+                RestResponses.get(() -> {
+                    throw PublicRestException.of(HttpStatus.CONFLICT, List.of("El pedido ya fue entregado."));
+                }));
+        assertFailure(HttpStatus.UNAUTHORIZED, "No autenticado", List.of(),
+                RestResponses.get(() -> {
+                    throw PublicRestException.of(HttpStatus.UNAUTHORIZED, List.of());
+                }));
+    }
+
+    @Test
+    void serializesSuccessWithNullErrorsAndOmitsCodeForCreateListAndExecute()
+            throws JsonProcessingException {
+        var binding = new BeanPropertyBindingResult(new Object(), "product");
+        assertJson("""
+                {"isSuccess":true,"message":"Successful operation","errors":null,"data":{"id":17}}
+                """, RestResponses.create(binding, "INVALID_PRODUCT", () -> Map.of("id", 17)));
+        assertJson("""
+                {"isSuccess":true,"message":"Successful operation","errors":null,"data":[]}
+                """, RestResponses.getAll(List::of));
+        assertJson("""
+                {"isSuccess":true,"message":"Successful operation","errors":null,"data":["first","second"]}
+                """, RestResponses.getAll(() -> List.of("first", "second")));
+        assertJson("""
+                {"isSuccess":true,"message":"Successful operation","errors":null,"data":"queued"}
+                """, RestResponses.execute(HttpStatus.ACCEPTED, () -> "queued"));
+        assertJson("""
+                {"isSuccess":true,"message":"Successful operation","errors":null,"data":null}
+                """, RestResponses.execute(HttpStatus.OK, () -> null));
+        assertJson("""
+                {"isSuccess":true,"message":"Successful operation","errors":null,"data":null}
+                """, RestResponses.execute(binding, HttpStatus.ACCEPTED, () -> null));
+    }
+
+    @Test
+    void serializesValidationErrorsWithAndWithoutCode() throws JsonProcessingException {
+        var binding = new BeanPropertyBindingResult(new Object(), "product");
+        binding.addError(new FieldError("product", "name", "Required."));
+        binding.reject("invalid", "Unsupported combination.");
+
+        assertJson("""
+                {"isSuccess":false,"message":"Validation failed","code":"INVALID_PRODUCT",
+                 "errors":["name: Required.","product: Unsupported combination."],"data":null}
+                """, RestResponses.create(binding, "INVALID_PRODUCT", () -> null));
+        assertJson("""
+                {"isSuccess":false,"message":"Validation failed",
+                 "errors":["name: Required.","product: Unsupported combination."],"data":null}
+                """, RestResponses.execute(binding, HttpStatus.OK, () -> null));
+    }
+
+    @Test
+    void serializesEmptyErrorsForMessageOnlyFailuresAndNonNullErrorsForUnexpectedFailures()
+            throws JsonProcessingException {
+        assertJson("""
+                {"isSuccess":false,"message":"Restricted","errors":[],"data":null}
+                """, RestResponses.execute(HttpStatus.OK, () -> {
+            throw PublicRestException.of(HttpStatus.FORBIDDEN, "Restricted", List.of());
+        }));
+        assertJson("""
+                {"isSuccess":false,"message":"Internal server error",
+                 "errors":["An error has occurred"],"data":null}
+                """, RestResponses.create(new BeanPropertyBindingResult(new Object(), "product"), () -> null));
+        assertJson("""
+                {"isSuccess":false,"message":"Internal server error",
+                 "errors":["An error has occurred"],"data":null}
+                """, RestResponses.getAll(() -> null));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"unexpected", "null result", "Spring status"})
     void logsUnexpectedFailuresAndReturnsOnlyTheGenericError(String scenario, CapturedOutput output) {
@@ -125,7 +198,7 @@ class RestResponsesTest {
     private void assertFailure(HttpStatus status, String message, List<String> errors,
                                ResponseEntity<? extends RestResponse<?>> response) {
         assertEquals(status, response.getStatusCode());
-        JsonNode body = mapper.valueToTree(response.getBody());
+        JsonNode body = assertDoesNotThrow(() -> mapper.readTree(mapper.writeValueAsString(response.getBody())));
         assertFalse(body.required("isSuccess").booleanValue());
         assertEquals(message, body.required("message").textValue());
         assertEquals(mapper.valueToTree(errors), body.required("errors"));
@@ -135,6 +208,6 @@ class RestResponsesTest {
 
     private void assertJson(String expected, ResponseEntity<? extends RestResponse<?>> response)
             throws JsonProcessingException {
-        assertEquals(mapper.readTree(expected), mapper.valueToTree(response.getBody()));
+        assertEquals(mapper.readTree(expected), mapper.readTree(mapper.writeValueAsString(response.getBody())));
     }
 }

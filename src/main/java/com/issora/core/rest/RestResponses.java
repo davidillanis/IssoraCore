@@ -2,8 +2,8 @@ package com.issora.core.rest;
 
 import com.issora.core.domain.exception.ConflictException;
 import com.issora.core.domain.exception.ResourceNotFoundException;
-import com.issora.core.infrastructure.dto.response.ResponseStatusDTO;
 import com.issora.core.infrastructure.util.EMessage;
+import com.issora.core.infrastructure.util.ValidationErrors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -50,13 +50,9 @@ public final class RestResponses {
      */
     public static <T> ResponseEntity<RestResponse<T>> create(
             BindingResult binding, String validationCode, Supplier<T> action) {
-        if (validationCode != null && validationCode.isBlank()) {
-            throw new IllegalArgumentException("A validation code must not be blank");
-        }
+        checkValidationCode(validationCode);
         if (binding.hasErrors()) {
-            var validation = ResponseStatusDTO.fromBindingResult(binding, EMessage.ERROR_VALIDATION);
-            return ResponseEntity.badRequest().body(new RestResponse<>(
-                    false, validation.message().getMessage(), validationCode, validation.errors(), null));
+            return validationFailure(binding, validationCode);
         }
         return respond("creation", () -> success(HttpStatus.CREATED,
                 Objects.requireNonNull(action.get(), "REST creation returned null")));
@@ -73,14 +69,48 @@ public final class RestResponses {
 
     /**
      * Runs an action and returns its result, such as a page built by the application.
-     * The status must be a 2xx status that permits a response body.
+     * The status must be a 2xx status that permits a response body. Unlike
+     * {@link #create(BindingResult, Supplier)}, the result may be null for
+     * actions without data; the response still has a body with {@code data: null}.
      */
     public static <T> ResponseEntity<RestResponse<T>> execute(HttpStatusCode status, Supplier<T> action) {
+        checkExecutionStatus(status);
+        return respond("operation", () -> success(status, action.get()));
+    }
+
+    /** Runs an action only when the request has no field or object validation errors. */
+    public static <T> ResponseEntity<RestResponse<T>> execute(
+            BindingResult binding, HttpStatusCode status, Supplier<T> action) {
+        return execute(binding, null, status, action);
+    }
+
+    /** As above, with an optional non-blank code for validation failures. */
+    public static <T> ResponseEntity<RestResponse<T>> execute(
+            BindingResult binding, String validationCode, HttpStatusCode status, Supplier<T> action) {
+        checkValidationCode(validationCode);
+        checkExecutionStatus(status);
+        if (binding.hasErrors()) {
+            return validationFailure(binding, validationCode);
+        }
+        return execute(status, action);
+    }
+
+    private static void checkValidationCode(String validationCode) {
+        if (validationCode != null && validationCode.isBlank()) {
+            throw new IllegalArgumentException("A validation code must not be blank");
+        }
+    }
+
+    private static void checkExecutionStatus(HttpStatusCode status) {
         if (status == null || !status.is2xxSuccessful() || status.value() == HttpStatus.NO_CONTENT.value()
                 || status.value() == HttpStatus.RESET_CONTENT.value()) {
             throw new IllegalArgumentException("REST execution requires a 2xx status that permits a body");
         }
-        return respond("operation", () -> success(status, action.get()));
+    }
+
+    private static <T> ResponseEntity<RestResponse<T>> validationFailure(BindingResult binding, String code) {
+        return ResponseEntity.badRequest().body(new RestResponse<>(
+                false, EMessage.ERROR_VALIDATION.getMessage(), code, ValidationErrors.from(binding), null));
     }
 
     private static <T> ResponseEntity<RestResponse<T>> respond(

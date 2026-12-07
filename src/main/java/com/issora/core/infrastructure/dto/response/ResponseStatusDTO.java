@@ -2,8 +2,8 @@ package com.issora.core.infrastructure.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.issora.core.infrastructure.util.EMessage;
+import com.issora.core.infrastructure.util.ValidationErrors;
 import org.springframework.validation.BindingResult;
-import org.springframework.validation.FieldError;
 
 import java.util.List;
 
@@ -16,11 +16,7 @@ public record ResponseStatusDTO<T>(
 ) {
 
     public static <T> ResponseStatusDTO<T> fromBindingResult(BindingResult bindingResult, EMessage message) {
-        List<String> errors = bindingResult.getAllErrors().stream()
-                .map(error -> (error instanceof FieldError fieldError
-                        ? fieldError.getField() : error.getObjectName()) + ": " + error.getDefaultMessage())
-                .toList();
-        return new ResponseStatusDTO<>(false, message, errors, null);
+        return new ResponseStatusDTO<>(false, message, ValidationErrors.from(bindingResult), null);
     }
 
     public static <T> ResponseStatusDTO<T> of(boolean isSuccess, EMessage message, List<String> errors) {

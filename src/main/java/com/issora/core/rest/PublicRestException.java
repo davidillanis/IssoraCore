@@ -39,6 +39,53 @@ public final class PublicRestException extends RuntimeException {
         return of(status, message, details, null);
     }
 
+    /**
+     * Creates a public error with a Spanish message for known 4xx statuses.
+     * Unrecognized 4xx statuses use "Error del cliente"; use the overload with
+     * an explicit message if the application needs a more specific description.
+     */
+    public static PublicRestException of(HttpStatusCode status, List<String> details) {
+        if (status == null || !status.is4xxClientError()) {
+            throw new IllegalArgumentException("Public REST errors require a 4xx status");
+        }
+        return of(status, defaultMessage(status.value()), details);
+    }
+
+    private static String defaultMessage(int status) {
+        return switch (status) {
+            case 400 -> "Solicitud incorrecta";
+            case 401 -> "No autenticado";
+            case 402 -> "Pago requerido";
+            case 403 -> "Prohibido";
+            case 404 -> "Recurso no encontrado";
+            case 405 -> "Método no permitido";
+            case 406 -> "No aceptable";
+            case 407 -> "Autenticación de proxy requerida";
+            case 408 -> "Tiempo de espera de la solicitud agotado";
+            case 409 -> "Conflicto";
+            case 410 -> "Recurso ya no disponible";
+            case 411 -> "Longitud requerida";
+            case 412 -> "Condición previa fallida";
+            case 413 -> "Contenido demasiado grande";
+            case 414 -> "URI demasiado larga";
+            case 415 -> "Tipo de contenido no admitido";
+            case 416 -> "Rango solicitado no satisfacible";
+            case 417 -> "Expectativa fallida";
+            case 418 -> "Soy una tetera";
+            case 421 -> "Solicitud mal dirigida";
+            case 422 -> "Contenido no procesable";
+            case 423 -> "Bloqueado";
+            case 424 -> "Dependencia fallida";
+            case 425 -> "Demasiado pronto";
+            case 426 -> "Actualización requerida";
+            case 428 -> "Condición previa requerida";
+            case 429 -> "Demasiadas solicitudes";
+            case 431 -> "Campos de cabecera demasiado grandes";
+            case 451 -> "No disponible por motivos legales";
+            default -> "Error del cliente";
+        };
+    }
+
     /** Creates a public error, keeping the supplied code and detail order. */
     public static PublicRestException of(HttpStatusCode status, String message, List<String> details, String code) {
         return new PublicRestException(status, message, details, code);

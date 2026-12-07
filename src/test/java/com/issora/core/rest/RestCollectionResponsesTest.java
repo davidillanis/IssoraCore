@@ -49,6 +49,45 @@ class RestCollectionResponsesTest {
     }
 
     @Test
+    void executeReturnsValidationErrorsWithoutRunningTheAction() {
+        var binding = binding();
+        binding.addError(new FieldError("product", "name", "Required."));
+        binding.reject("unsupported", "Unsupported combination.");
+
+        var response = RestResponses.execute(binding, HttpStatus.OK, () -> fail("Action must not run"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals(new RestResponse<>(false, "Validation failed", null,
+                List.of("name: Required.", "product: Unsupported combination."), null), response.getBody());
+    }
+
+    @Test
+    void executeRunsValidActionOnceWithTheRequestedStatus() {
+        var calls = new AtomicInteger();
+
+        var response = RestResponses.execute(binding(), HttpStatus.ACCEPTED, calls::incrementAndGet);
+
+        assertEquals(1, calls.get());
+        assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
+        assertEquals(new RestResponse<>(true, "Successful operation", null, null, 1), response.getBody());
+    }
+
+    @Test
+    void executeUsesTheOptionalCodeOnlyForValidationFailures() {
+        var invalid = binding();
+        invalid.reject("unsupported", "Unsupported combination.");
+
+        var failure = RestResponses.execute(invalid, "INVALID_PRODUCT", HttpStatus.OK,
+                () -> fail("Action must not run"));
+        var success = RestResponses.execute(binding(), "INVALID_PRODUCT", HttpStatus.OK, () -> 1);
+
+        assertEquals("INVALID_PRODUCT", failure.getBody().code());
+        assertNull(success.getBody().code());
+        assertThrows(IllegalArgumentException.class,
+                () -> RestResponses.execute(binding(), " ", HttpStatus.OK, () -> fail("Action must not run")));
+    }
+
+    @Test
     void rejectsABlankValidationCode() {
         assertThrows(IllegalArgumentException.class,
                 () -> RestResponses.create(binding(), " ", () -> fail("Creation must not run")));
@@ -76,6 +115,8 @@ class RestCollectionResponsesTest {
     void rejectsStatusesThatCannotRepresentSuccessWithABody(HttpStatus status) {
         assertThrows(IllegalArgumentException.class,
                 () -> RestResponses.execute(status, () -> fail("Action must not run")));
+        assertThrows(IllegalArgumentException.class,
+                () -> RestResponses.execute(binding(), status, () -> fail("Action must not run")));
     }
 
     private BeanPropertyBindingResult binding() {

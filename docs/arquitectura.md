@@ -35,9 +35,9 @@ El controlador entrega a IssoraCore la operación que debe ejecutar. IssoraCore 
 | `create` | Crear un recurso con respuesta `201` o presentar los errores de validación recibidos del controlador. |
 | `getAll` | Devolver una colección simple. Una colección vacía válida devuelve `200` con `data: []`. |
 | `execute` | Armar una respuesta con el estado de éxito elegido por el controlador. Sirve para acciones, datos de la aplicación y páginas ya construidas. |
-| `delete` | Confirmar una eliminación o revocación con `204` y cuerpo vacío. |
+| `delete` (candidata, aún no implementada) | Confirmar una eliminación o revocación con `204` sin cuerpo, solo si un consumidor real lo requiere y prueba sus errores. |
 
-El controlador elige la operación por el contrato que necesita su cliente. Define las rutas y los encabezados del endpoint, y conserva el control del acceso y de las reglas de negocio en su aplicación. Las cinco operaciones comparten el formato de los errores públicos. La primera capacidad que se comprobará es la consulta individual.
+El controlador elige la operación por el contrato que necesita su cliente. Define las rutas y los encabezados del endpoint, y conserva el control del acceso y de las reglas de negocio en su aplicación. Las cuatro operaciones implementadas comparten el formato de los errores públicos; el éxito `204` de una eventual `delete` no llevaría cuerpo. No se añaden variantes `update`, `patch`, `post` o `page` que solo deleguen en `execute`. Mientras no exista `delete`, el consumidor puede responder `204` con Spring MVC directamente.
 
 ## Primera entrega · Consultar un recurso individual
 

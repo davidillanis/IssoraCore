@@ -7,11 +7,13 @@ Librería Java para aplicaciones Spring Boot que reúne respuestas REST y GraphQ
 | Versión | Disponibilidad | API REST |
 | --- | --- | --- |
 | `0.3.2` | Publicada en GitHub Packages | `RestResponses.get`, `RestResponse<T>` y `PublicRestException` |
-| `0.3.3-SNAPSHOT` | Versión de desarrollo. Instálala localmente o resuélvela desde un repositorio con snapshots habilitados. | Añade `create`, `getAll` y `execute` |
+| `0.3.3` | Versión declarada en el POM de este repositorio; comprobar su publicación remota antes de usarla desde GitHub Packages. | Añade `create`, `getAll`, `execute`, validación compartida e integración MVC optativa |
 
-### Cambios en 0.3.2
+### Cambios disponibles en el código
 
 La consulta individual ejecuta el proveedor una vez y devuelve `404` para `Optional.empty()`. Los errores públicos pueden llevar un estado `4xx`, varios detalles y un código opcional. La API `BaseResponseUtils` permite migrar controlador por controlador. [Contrato REST](docs/propuesta-rest-responses.md)
+
+El código con versión `0.3.3` también incorpora creación validada, listados que conservan `data: []`, acciones con estado explícito, `execute(binding, ...)` y un advice MVC **optativo** para errores anteriores al controlador. `delete` todavía no está implementado. Los endpoints existentes pueden seguir usando `BaseResponseUtils`; revisa sus diferencias antes de migrarlos. [Guía de migración](docs/guia-migracion-rest.md)
 
 ## Inicio rápido
 
@@ -91,7 +93,7 @@ Añade las dependencias en `<dependencies>`. Si tu aplicación ya tiene un start
 </dependency>
 ```
 
-### Probar la versión de desarrollo
+### Probar el código de este repositorio
 
 Desde la raíz de IssoraCore, instala el código actual con Java 21 y el wrapper de Maven.
 
@@ -99,9 +101,9 @@ Desde la raíz de IssoraCore, instala el código actual con Java 21 y el wrapper
 ./mvnw clean install
 ```
 
-Usa esa instalación desde el POM consumidor cambiando la versión de IssoraCore a `0.3.3-SNAPSHOT`. Para compilaciones de aplicaciones consumidoras en Docker o Koyeb, consulta la configuración de Maven en la guía de despliegue. [Guía de despliegue](deploy-proyect-koyeb.md)
+Usa esa instalación desde el POM consumidor con la misma versión que declara el POM raíz (`0.3.3` actualmente). **No confundas la instalación local con una publicación remota.** `consumer-smoke/pom.xml` usa esa misma versión para probar el artefacto actual. Para compilaciones de aplicaciones consumidoras en Docker o Koyeb, consulta la configuración de Maven en la guía de despliegue. [Guía de despliegue](deploy-proyect-koyeb.md)
 
-La aplicación consumidora debe aportar `spring-web` (declarado con alcance `provided` en esta librería), por ejemplo mediante su dependencia web habitual. Los módulos de GraphQL incluidos son DTO y utilidades: no instalan un servidor GraphQL. `MapperObject` usa Jackson **2** directamente (`com.fasterxml.jackson.*`); no comparte automáticamente la configuración de Jackson de la aplicación.
+La aplicación consumidora debe aportar `spring-web` y, si activa la integración MVC, `spring-webmvc` y Servlet (declarados con alcance `provided` en esta librería), por ejemplo mediante su starter web habitual. Los módulos de GraphQL incluidos son DTO y utilidades: no instalan un servidor GraphQL. `MapperObject` usa Jackson **2** directamente (`com.fasterxml.jackson.*`); no comparte automáticamente la configuración de Jackson de la aplicación.
 
 ### Dependencias principales
 
@@ -111,6 +113,7 @@ La aplicación consumidora debe aportar `spring-web` (declarado con alcance `pro
 | `spring-data-commons` | `Page`, `Pageable` y ordenación |
 | `spring-boot-starter-validation` | Validación de solicitudes |
 | `spring-web` (`provided`) | `ResponseEntity` y códigos HTTP |
+| `spring-webmvc` y `jakarta.servlet-api` (`provided`) | Integración MVC optativa, aportada por la aplicación |
 | Jackson 2 (`jackson-annotations`, `jackson-core`, `jackson-databind` y JSR-310) | JSON y tipos de fecha |
 
 ### Versiones efectivas en aplicaciones
@@ -127,7 +130,7 @@ Las versiones fijadas en el POM de IssoraCore se usan para compilar la librería
 
 Si usas otro BOM o gestionas las dependencias de otra manera, asegura al menos `spring-core:7.0.9`, `jackson-databind:2.21.8` y `logback-classic:1.6.5` junto con versiones compatibles de sus respectivas familias. Comprueba el árbol efectivo de **tu aplicación**; estas versiones mínimas no constituyen por sí solas una evaluación de seguridad.
 
-Para verificar el JAR desde un consumidor Maven independiente, ejecuta `bash consumer-smoke/verify.sh` desde cualquier directorio (requiere Maven, Java 21 y Python 3). El script instala la librería, ejecuta las pruebas de mapeo y las pruebas HTTP con Spring MVC, y guarda el árbol resuelto en `consumer-smoke/target/dependency-tree.json`. Comprueba los mínimos indicados arriba y Jackson 3.1.8 en el consumidor de ejemplo. Ejecuta también este comando en CI al cambiar dependencias o publicar una versión. Al cambiar la versión del JAR, actualiza `consumer-smoke/pom.xml`.
+Para verificar el JAR desde un consumidor Maven independiente, **iguala primero la versión de `consumer-smoke/pom.xml` a la del POM raíz** y ejecuta `bash consumer-smoke/verify.sh` desde cualquier directorio (requiere Maven, Java 21 y Python 3). El script instala la librería, ejecuta las pruebas de mapeo y las pruebas HTTP con Spring MVC, y guarda el árbol resuelto en `consumer-smoke/target/dependency-tree.json`. Comprueba los mínimos indicados arriba y Jackson 3.1.8 en el consumidor de ejemplo. Ejecuta también este comando en CI al cambiar dependencias o publicar una versión.
 
 ## Estructura
 
@@ -137,7 +140,7 @@ com.issora.core
 │   ├── model                 # UserPort, ApplicationPort, DTO de usuarios/notificaciones/billeteras y EOsType
 │   └── validation            # OnCreate, OnUpdate, NonZero y DifferentTransferUsers
 ├── domain/exception          # ResourceNotFoundException, ConflictException
-├── rest                      # RestResponses, RestResponse, PublicRestException
+├── rest                      # RestResponses, RestResponse, PublicRestException y advice MVC optativo
 └── infrastructure
     ├── dto                   # CoordinateDTO, GenericRequest, GenericResponse, ResponseStatusDTO
     ├── entity                # GenericEntity
@@ -150,13 +153,15 @@ com.issora.core
 
 `RestResponses` es la clase que llamas desde un controlador. Sus métodos estáticos ejecutan la consulta o acción que proporciones y devuelven un `ResponseEntity<RestResponse<T>>`. `ResponseEntity` contiene el estado HTTP y `RestResponse<T>` representa el cuerpo JSON. `T` es el tipo de `data`, por ejemplo `ProductDto`, `List<ProductDto>` o `PageResponseDTO<ProductDto>`.
 
+Para código nuevo, preferir `RestResponses`. Los controladores que usan `BaseResponseUtils` siguen siendo compatibles: no sustituirlos sin comparar estado y JSON, especialmente ante `null`, listas vacías y acciones sin resultado. [Guía de migración REST](docs/guia-migracion-rest.md).
+
 | Campo | Cómo se usa |
 | --- | --- |
 | `isSuccess` | Booleano que indica si la operación terminó correctamente. |
 | `message` | Mensaje general. Los éxitos usan `Successful operation`. |
-| `data` | Resultado en caso de éxito. En un error se devuelve `null`. |
+| `data` | Resultado en éxito (`null` está permitido en `execute`). En error se devuelve `null`. |
 | `errors` | `null` en éxito. En un error contiene los detalles públicos y puede ser un arreglo vacío. |
-| `code` | Identificador opcional para que el cliente reconozca un error. Se omite del JSON cuando no hay código. |
+| `code` | Identificador opcional, estable y definido por la aplicación para lógica de cliente. Se omite del JSON cuando no hay código. |
 
 Pasa la llamada al servicio **dentro de la lambda**. Así IssoraCore puede ejecutar la operación una vez, convertir un fallo en una respuesta HTTP y, para un alta inválida, omitir la ejecución. El servicio sigue definiendo la consulta, las reglas de negocio y los datos que se exponen.
 
@@ -166,6 +171,8 @@ Pasa la llamada al servicio **dentro de la lambda**. Así IssoraCore puede ejecu
 | `create(binding, acción)` | Crear a partir de una solicitud validada | `201` con el recurso creado o `400` con los errores de validación |
 | `getAll(consulta)` | Consultar una lista simple | `200` con los elementos. Una lista vacía produce `data: []` |
 | `execute(estado, acción)` | Devolver una página, confirmación o resultado con estado explícito | Estado `2xx` seleccionado y cuerpo común. Rechaza `204`, `205` y estados fuera de `2xx` antes de llamar al proveedor |
+
+`create` exige un resultado no nulo; `getAll` exige una lista no nula. `execute` permite `data: null`, pero **siempre devuelve un cuerpo**: un `204` sin cuerpo se construye directamente con Spring MVC. `delete` se reserva para un caso consumidor que justifique incorporarlo. [Contrato JSON y criterio de ampliación](docs/propuesta-rest-responses.md).
 
 ### Consultar un recurso con `get`
 
@@ -192,7 +199,7 @@ return RestResponses.get(() -> Optional.ofNullable(productService.findNullableBy
 
 ### Crear un recurso con `create`
 
-Con `0.3.3-SNAPSHOT`, coloca `BindingResult` inmediatamente después de `@Valid @RequestBody` en la firma del controlador. Spring valida `ProductRequest` y llena el resultado. Importa `jakarta.validation.Valid`, `jakarta.validation.constraints.NotBlank` y `org.springframework.validation.BindingResult`.
+Con el código `0.3.3`, coloca `BindingResult` inmediatamente después de `@Valid @RequestBody` en la firma del controlador. Spring valida `ProductRequest` y llena el resultado. Importa `jakarta.validation.Valid`, `jakarta.validation.constraints.NotBlank` y `org.springframework.validation.BindingResult`.
 
 ```java
 record ProductRequest(@NotBlank(message = "El nombre es obligatorio") String name) {}
@@ -220,7 +227,7 @@ Si el alta necesita la cabecera `Location`, la aplicación debe construirla a pa
 
 ### Devolver una lista con `getAll`
 
-Con `0.3.3-SNAPSHOT`, el servicio devuelve una `List<ProductDto>` ya filtrada y proyectada. El controlador decide qué parámetros recibe y pasa la consulta a `getAll`.
+Con el código `0.3.3`, el servicio devuelve una `List<ProductDto>` ya filtrada y proyectada. El controlador decide qué parámetros recibe y pasa la consulta a `getAll`.
 
 ```java
 @GetMapping("/products")
@@ -237,7 +244,7 @@ Si la búsqueda no encuentra coincidencias, el servicio devuelve `List.of()`. El
 
 ### Elegir un estado de éxito con `execute`
 
-Con `0.3.3-SNAPSHOT`, usa `execute` cuando la aplicación elige el estado de éxito. Para un resultado inmediato puedes usar `200`. Para una acción aceptada cuyo trabajo sigue pendiente puedes usar `202`, siempre que tu servicio se encargue de ponerla en cola. IssoraCore llama al proveedor de forma síncrona y envuelve su resultado. Si el proveedor devuelve `null`, el cuerpo de éxito contiene `data: null`.
+Con el código `0.3.3`, usa `execute` cuando la aplicación elige el estado de éxito. Para un resultado inmediato puedes usar `200`. Para una acción aceptada cuyo trabajo sigue pendiente puedes usar `202`, siempre que tu servicio se encargue de ponerla en cola. IssoraCore llama al proveedor de forma síncrona y envuelve su resultado. Si el proveedor devuelve `null`, el cuerpo de éxito contiene `data: null`.
 
 ```java
 @PostMapping("/exports")
@@ -247,6 +254,28 @@ ResponseEntity<RestResponse<ExportReceipt>> startExport() {
 ```
 
 Para una página, devuelve un `PageResponseDTO<T>` desde el servicio y usa `execute(HttpStatus.OK, ...)`. Para un endpoint cuyo contrato exige `204` sin cuerpo, usa `ResponseEntity.noContent().build()` en el controlador, después de ejecutar la operación. [Ejemplo paginado](#uso-de-pageresponsedto-y-pagerequestdto-en-controladores-rest)
+
+Si recibes un `BindingResult` en una actualización, usa `execute(binding, estado, acción)`: devuelve `400` sin ejecutar la acción cuando hay errores. La variante `execute(binding, código, estado, acción)` añade un código solo a ese fallo de validación.
+
+```java
+@PutMapping("/products/{id}")
+ResponseEntity<RestResponse<Integer>> update(@Valid @RequestBody ProductRequest request,
+                                             BindingResult binding, @PathVariable long id) {
+    return RestResponses.execute(binding, HttpStatus.OK, () -> productService.update(request, id));
+}
+```
+
+### Errores anteriores al controlador (optativo)
+
+`RestResponses` solo captura excepciones ocurridas dentro de la acción. Para respuestas `RestResponse` también ante `@Valid` sin `BindingResult`, JSON ilegible, parámetros faltantes y otros errores de Spring MVC, activa explícitamente el advice:
+
+```java
+@SpringBootApplication
+@Import(IssoraMvcExceptionHandler.class)
+public class Application {}
+```
+
+Importa `com.issora.core.rest.mvc.IssoraMvcExceptionHandler`. **No se registra automáticamente al añadir el JAR**; evita escanear su paquete si no quieres activarlo. El advice conserva los estados y cabeceras pertinentes, presenta detalles seguros en los errores conocidos y registra los fallos inesperados sin publicar diagnósticos internos. Los fallos de filtros y Spring Security requieren integración propia (`AuthenticationEntryPoint` / `AccessDeniedHandler`). [Alcance y contrato MVC](docs/propuesta-rest-responses.md#errores-previos-al-controlador-integración-mvc-optativa).
 
 ### Errores de negocio
 
@@ -410,7 +439,7 @@ El límite de desplazamiento (`long`) es inclusivo y lo define la aplicación; n
 
 ### Uso de `PageResponseDTO` y `PageRequestDTO` en controladores REST
 
-Con `0.3.3-SNAPSHOT`, el controlador puede envolver la página mediante `execute`. Importa `PageRequestDTO` y `PageResponseDTO` desde `com.issora.core.infrastructure.graphql.dto`. Este ejemplo usa el DTO, el servicio y el repositorio de usuarios de la aplicación consumidora.
+Con el código `0.3.3`, el controlador puede envolver la página mediante `execute`. Importa `PageRequestDTO` y `PageResponseDTO` desde `com.issora.core.infrastructure.graphql.dto`. Este ejemplo usa el DTO, el servicio y el repositorio de usuarios de la aplicación consumidora.
 
 ```java
 @GetMapping("/users")
@@ -444,7 +473,7 @@ public PageResponseDTO<UserResponseDTO> list(PageRequestDTO request) {
 
 Migra un endpoint a la vez. Elige `get`, `create`, `getAll` o `execute` según el estado y el cuerpo que espera el cliente. Conserva las decisiones de autenticación, caché, filtros y persistencia en la aplicación. Al cambiar un listado de `BaseResponseUtils.list` a `getAll`, comprueba que el cliente acepte el cambio de `204` sin cuerpo a `200` con `data: []`.
 
-Se ejecutaron 24 casos de Spring MVC con controladores reales y servicios simulados, cuatro por aplicación antes y cuatro después de usar `0.3.3-SNAPSHOT`.
+En el estudio previo se ejecutaron 24 casos de Spring MVC con controladores reales y servicios simulados, cuatro por aplicación antes y cuatro después de usar entonces `0.3.3-SNAPSHOT`; esa evidencia corresponde al artefacto de desarrollo, no demuestra la publicación de `0.3.3`.
 
 | Aplicación | Resultado observado |
 | --- | --- |
@@ -554,6 +583,7 @@ Para ejecutar las pruebas de regresión:
 
 ```bash
 ./mvnw test
+./mvnw clean verify
 ```
 
-Para comprobar además que un proyecto Maven independiente resuelve y consume el JAR instalado y satisface los mínimos de dependencias, ejecuta `bash consumer-smoke/verify.sh` (requiere `mvn`, Java 21 y Python 3). Las pruebas existentes no son un benchmark ni verifican el rendimiento en una aplicación MVC con Hibernate y una base SQL real.
+Para comprobar además que un proyecto Maven independiente resuelve y consume el JAR instalado y satisface los mínimos de dependencias, iguala la versión de `consumer-smoke/pom.xml` a `pom.xml` y ejecuta `bash consumer-smoke/verify.sh` (requiere `mvn`, Java 21 y Python 3). **Antes de publicar**, exige que pasen ambas verificaciones y comprueba el artefacto remoto por separado. Las pruebas existentes no son un benchmark ni verifican el rendimiento en una aplicación MVC con Hibernate y una base SQL real.
